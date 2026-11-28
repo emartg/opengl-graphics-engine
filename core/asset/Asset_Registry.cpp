@@ -382,6 +382,132 @@ bool Asset_Registry::create_folder(const fs::path& parent_folder, const std::str
 	return rescan(error);
 }
 
+bool Asset_Registry::import_files(
+	const std::vector<Import_File>& files,
+	const fs::path&                 folder,
+	const std::string&              new_folder_name,
+	std::vector<fs::path>&          created,
+	std::string&                    error)
+{
+	created.clear();
+	warnings.clear();
+	std::string destination;
+	if (!find_folder(folder, destination))
+	{
+		error = "The destination is not a folder of the assets";
+		return false;
+	}
+	if (files.empty())
+	{
+		error = "There is nothing to import";
+		return false;
+	}
+	if (!new_folder_name.empty() && !is_valid_name(new_folder_name))
+	{
+		error = "\"" + new_folder_name + "\" is not a valid name for a folder";
+		return false;
+	}
+
+	// every file is checked before anything is copied
+	for (const Import_File& file : files)
+	{
+		std::error_code file_error;
+		if (!fs::is_regular_file(file.source, file_error))
+		{
+			error = "\"" + file.source.filename().string() + "\" is not a file";
+			return false;
+		}
+		bool is_safe =
+			is_safe_relative_path(file.target) && !file.target.empty() && (!new_folder_name.empty() || !file.target.has_parent_path());
+		for (const fs::path& part : file.target) is_safe = is_safe && is_valid_name(part.string());
+		if (!is_safe)
+		{
+			error = "\"" + file.target.generic_string() + "\" cannot be a path of an imported file";
+			return false;
+		}
+	}
+
+	// removes what was copied, after a failure
+	std::vector<fs::path> copied;
+	const auto            undo = [this, &copied]() {
+		for (const fs::path& path : copied)
+		{
+			std::error_code ignored;
+			fs::remove_all(root / path, ignored);
+		}
+	};
+
+	std::string base = destination;
+	if (!new_folder_name.empty())
+	{
+		base = join(destination, get_unique_name(destination, new_folder_name));
+		std::error_code file_error;
+		if (!fs::create_directory(root / base, file_error) || file_error)
+		{
+			error = "The folder could not be created: " + file_error.message();
+			return false;
+		}
+		copied.push_back(base);
+		created.push_back(base);
+	}
+
+	for (const Import_File& file : files)
+	{
+		const std::string target =
+			new_folder_name.empty() ? get_unique_name(destination, file.target.string()) : file.target.generic_string();
+		const fs::path  path = join(base, target);
+		std::error_code file_error;
+		fs::create_directories((root / path).parent_path(), file_error);
+		if (!file_error)
+			fs::copy_file(file.source, root / path, fs::copy_options::none, file_error); // fails if it exists
+		if (file_error)
+		{
+			error = "\"" + file.source.filename().string() + "\" could not be copied: " + file_error.message();
+			undo();
+			created.clear();
+			return false;
+		}
+		if (new_folder_name.empty())
+		{
+			copied.push_back(path);
+			created.push_back(path);
+		}
+	}
+	return rescan(error);
+}
+
+std::string Asset_Registry::get_duplicate_error(const fs::path& path) const
+{
+	const Asset* asset = find_by_path(path);
+	if (asset == nullptr)
+		return "Only an asset can be duplicated";
+	std::error_code file_error;
+	if (fs::is_directory(root / asset->path, file_error))
+		return "A cubemap skybox is a folder of six images, which is not duplicated";
+	if (asset->type == Asset_Type::MODEL)
+		return "A model is not duplicated, because it refers to other files";
+	if (asset->type == Asset_Type::MATERIAL)
+		return "A material is duplicated as a material, with a new name";
+	return {};
+}
+
+bool Asset_Registry::duplicate(const fs::path& path, fs::path& copy, std::string& error)
+{
+	warnings.clear();
+	error = get_duplicate_error(path);
+	if (!error.empty())
+		return false;
+
+	const fs::path        source = root / path;
+	const fs::path        folder = path.parent_path();
+	const std::string     name   = get_unique_name(folder, path.filename().string());
+	std::vector<fs::path> created;
+	if (!import_files({ { source, fs::path{ name } } }, folder, "", created, error))
+		return false;
+	copy = created.front();
+	return true;
+}
+
 bool Asset_Registry::rename(const fs::path& path, const std::string& new_name, fs::path& renamed, std::string& error)
 {
 	warnings.clear();

@@ -444,11 +444,31 @@ void GUI::draw_gui_windows()
 	draw_main_menu_bar();
 	draw_scene_graph_window();
 	assets_window.draw(assets_window_position, assets_window_size, bold_font, &show_assets_window);
+	handle_assets_window_requests();
 	draw_properties_window();
 	draw_creation_window();
 	draw_debug_window();
 	draw_layout_splitters();
 	draw_material_editor_window();
+}
+
+void GUI::handle_assets_window_requests()
+{
+	// a double click on a material of the Assets window edits it
+	if (const std::shared_ptr<Material> material = assets_window.take_material_to_edit())
+		open_material_editor(material);
+
+	// a new material asked from the Assets window is made with the popup of the Material Editor, and saved in its folder
+	if (const auto folder = assets_window.take_new_material_folder())
+	{
+		new_material_folder = folder;
+		new_material_name_buffer.fill('\0');
+		const auto default_material = Core::get_instance()->get_material_library()->get(Material_Library::DEFAULT_MATERIAL);
+		new_material_shader_name    = default_material && default_material->get_shader() ? default_material->get_shader()->get_name() : "";
+		ImGui::OpenPopup("New Material");
+	}
+	if (new_material_folder)
+		draw_create_material_popup();
 }
 
 void GUI::draw_main_menu_bar()
@@ -1299,9 +1319,11 @@ void GUI::draw_material_editor_window()
 	{
 		new_material_name_buffer.fill('\0');
 		new_material_shader_name = material.get_shader() ? material.get_shader()->get_name() : "";
+		new_material_folder.reset(); // created in the library, and saved from this window
 		ImGui::OpenPopup("New Material");
 	}
-	draw_create_material_popup();
+	if (!new_material_folder)
+		draw_create_material_popup();
 	ImGui::SameLine();
 	if (ImGui::Button("Duplicate", ImVec2{ half_width, 0.0f }))
 	{
@@ -2717,6 +2739,7 @@ void GUI::draw_import_skybox_popup()
 
 void GUI::draw_create_material_popup()
 {
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2{ 0.5f, 0.5f });
 	if (ImGui::BeginPopupModal("New Material", NULL, ImGuiWindowFlags_AlwaysAutoResize))
 	{
 		auto        core             = Core::get_instance();
@@ -2785,14 +2808,22 @@ void GUI::draw_create_material_popup()
 			const auto        material_of_shader  = find_material_of_shader(shader);
 			const bool        supports_instancing = material_of_shader && material_of_shader->get_supports_instancing();
 			const std::string name                = new_material_name_buffer[0] != '\0' ? new_material_name_buffer.data() : "New Material";
-			edited_material                       = material_library->add(
+			const auto        material            = material_library->add(
 				std::make_shared<Material>(name, shader, Material::get_shader_parameters(*shader), supports_instancing));
 			if (material_of_shader)
-				edited_material->set_environment(
-					material_of_shader->get_environment_mode(),
-					material_of_shader->get_environment_resolution());
-			unsaved_materials.insert(edited_material.get());
-			set_material_editor_status("Created '" + edited_material->get_name() + "' (not saved yet)", false);
+				material->set_environment(material_of_shader->get_environment_mode(), material_of_shader->get_environment_resolution());
+			if (new_material_folder && assets_window.save_new_material(material, *new_material_folder))
+			{ // asked from the Assets window: saved in its folder, and opened in the Material Editor
+				open_material_editor(material);
+				set_material_editor_status("Created '" + material->get_name() + "' and saved it", false);
+			}
+			else
+			{
+				open_material_editor(material);
+				unsaved_materials.insert(material.get());
+				set_material_editor_status("Created '" + material->get_name() + "' (not saved yet)", false);
+			}
+			new_material_folder.reset();
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::EndDisabled();

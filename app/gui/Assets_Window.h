@@ -41,6 +41,14 @@ public:
 	// Draws, read only, the attributes of the selected assets and folders (for the Properties window)
 	void draw_selection_properties(ImFont* bold_font);
 
+	// Returns the material that the user asked to edit in the last frame (a double click on it), if any, and forgets it
+	std::shared_ptr<Material> take_material_to_edit();
+	// Returns the folder (its full path) where the user asked to create a material in the last frame, if any, and forgets it
+	std::optional<std::filesystem::path> take_new_material_folder();
+	// Saves a new material of the library as a descriptor in a folder of the assets, and selects it. Returns false if it
+	// could not be saved (the status says why)
+	bool save_new_material(const std::shared_ptr<Material>& material, const std::filesystem::path& folder);
+
 	// Scans the assets directory again (e.g., after its files changed outside the App), keeping what is still selected
 	void refresh();
 
@@ -92,6 +100,14 @@ private:
 		DELETE
 	};
 
+	// What an import brings into the current folder
+	enum class Import_Kind
+	{
+		MODEL,
+		SKYBOX,
+		TEXTURES
+	};
+
 	// An asset dropped onto the scene, which place_dropped_asset places in the next frame
 	struct Scene_Drop
 	{
@@ -137,6 +153,12 @@ private:
 
 	// asset dropped onto the scene, which place_dropped_asset places in the next frame
 	std::optional<Scene_Drop> pending_scene_drop;
+	// what the user asked in this frame, for the GUI to do (see take_material_to_edit and take_new_material_folder)
+	std::shared_ptr<Material>            material_to_edit;
+	std::optional<std::filesystem::path> new_material_folder;
+	Import_Kind                          import_kind{ Import_Kind::MODEL }; // what the open file dialog imports
+	std::string                          import_folder;                     // folder of the assets that receives it
+	std::string                          import_source_directory{ "." };    // where the file dialog starts: the last one used
 	// what dropping the dragged items onto the scene does, or why they are refused, shown next to the cursor at the end of draw (the
 	// target of the scene is drawn before the drag source, whose own text would otherwise replace it)
 	std::string scene_drop_text;
@@ -157,6 +179,18 @@ private:
 
 	// Draws the dialogs (new folder, rename, and delete)
 	void draw_dialogs();
+
+	// Draws the entries of the menu that creates and imports assets (in the toolbar and in the menu of a right click)
+	void draw_new_asset_menu_items();
+	// Returns why the selection cannot be duplicated, or an empty text if it can (one material or asset of one file)
+	std::string get_selection_duplicate_error() const;
+	// Duplicates the selected asset next to it (a material gets a new name, and is saved), and selects the copy
+	void duplicate_selection();
+	// Opens the file dialog that chooses what to import into the current folder, and draws it while it is open
+	void open_import_dialog(Import_Kind kind);
+	void draw_import_dialog();
+	// Imports the chosen files into a folder of the assets (see Asset_Importer), and selects what was imported
+	void import_files(Import_Kind kind, const std::vector<std::filesystem::path>& files, const std::string& folder);
 
 	// Opens the dialog of an operation for the selection
 	void request_new_folder();

@@ -24,6 +24,13 @@
 #include <string>
 #include <vector>
 
+// A file to import: where it is, and its path inside the folder that receives it
+struct Import_File
+{
+	std::filesystem::path source; // the file to copy
+	std::filesystem::path target; // relative path inside the folder that receives it (without "..")
+};
+
 class Asset_Registry
 {
 public:
@@ -113,6 +120,27 @@ public:
 		const std::filesystem::path& destination_folder,
 		std::filesystem::path&       moved,
 		std::string&                 error);
+
+	// Copies files into a folder (an empty path is the directory itself), creating a new folder for them when a name is
+	// given (and the folders that their targets need), or else putting each one (a file name) in the folder itself. Nothing
+	// is ever overwritten: the new folder, or each file put in the folder itself, gets a unique name (see
+	// get_unique_name). Every source is checked first, and if a copy fails, what was copied is removed. The paths of what
+	// was created at the top (the new folder, or the files) are returned in created, and the main target given, if any, is
+	// replaced with its path in created_main
+	bool import_files(
+		const std::vector<Import_File>&     files,
+		const std::filesystem::path&        folder,
+		const std::string&                  new_folder_name,
+		std::vector<std::filesystem::path>& created,
+		std::string&                        error);
+
+	// Returns why an asset cannot be duplicated, or an empty text if it can: the assets that are one file can (shapes,
+	// lights, textures, and the skyboxes that are files), except materials, whose copy needs a new name (see
+	// Material_Library::duplicate), and models, which refer to other files
+	std::string get_duplicate_error(const std::filesystem::path& path) const;
+
+	// Copies an asset that can be duplicated next to it, with a unique name. Returns the path of the copy in copy
+	bool duplicate(const std::filesystem::path& path, std::filesystem::path& copy, std::string& error);
 
 	// Deletes an asset or a folder with everything inside it
 	bool remove(const std::filesystem::path& path, std::string& error);
