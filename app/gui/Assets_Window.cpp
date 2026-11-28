@@ -11,8 +11,6 @@
 #include "core/camera/Camera.h"
 #include "core/asset/Node_Factory.h"
 #include "core/light/Directional_Light.h"
-#include "core/light/Point_Light.h"
-#include "core/light/Spotlight.h"
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
 #include "core/managers/Selection_Manager.h"
@@ -803,34 +801,32 @@ void Assets_Window::place_shape_or_light(const Scene_Drop& drop, const fs::path&
 		set_status("The light \"" + name_of(drop.path) + "\" could not be loaded: " + error, true);
 		return;
 	}
-	const auto light = Node_Factory::create_light(*descriptor, drop.point, units_per_metre);
-	const auto gizmo = light->get_gizmo();
+	// a point light or a spotlight hangs above the point, so that it lights what is under it; a directional light, whose position only
+	// places its gizmo, rests on the point with its gizmo, as a shape does
+	const bool  is_directional{ descriptor->type == Light_Type::DIRECTIONAL_LIGHT };
+	const float height{ is_directional ? 0.0f : DROPPED_LIGHT_HEIGHT_METRES * units_per_metre };
+	const auto  light = Node_Factory::create_light(*descriptor, drop.point + glm::vec3{ 0.0f, height, 0.0f }, units_per_metre);
+	const auto  gizmo = light->get_gizmo();
+	if (const auto directional_light = std::dynamic_pointer_cast<Directional_Light>(light); directional_light && gizmo)
+		directional_light->set_position(
+			directional_light->get_position() + get_offset_to_rest_on(gizmo->get_world_bounding_box(), drop.point));
 	if (gizmo)
-	{ // a light has no shape of its own: its gizmo is what rests on the point (its position moves with it)
-		const glm::vec3 offset{ get_offset_to_rest_on(gizmo->get_world_bounding_box(), drop.point) };
-		const auto      move = [&offset](auto& moved_light) {
-			moved_light.set_position(moved_light.get_position() + offset);
-		};
-		if (const auto directional_light = std::dynamic_pointer_cast<Directional_Light>(light))
-			move(*directional_light);
-		else if (const auto point_light = std::dynamic_pointer_cast<Point_Light>(light))
-			move(*point_light);
-		else if (const auto spotlight = std::dynamic_pointer_cast<Spotlight>(light))
-			move(*spotlight);
 		core->get_node_manager()->add_node(gizmo); // the gizmo is registered for picking, before its light
-	}
 	core->get_node_manager()->add_node(light);
-	finish_placing(light, drop.point);
+	finish_placing(light, drop.point, height);
 }
 
-void Assets_Window::finish_placing(const std::shared_ptr<Node>& node, const glm::vec3& point)
+void Assets_Window::finish_placing(const std::shared_ptr<Node>& node, const glm::vec3& point, float height)
 {
 	// what a drop creates becomes the selection (which unselects the assets)
 	Core::get_instance()->get_selection_manager()->set_selected_node_id(node->get_id());
 	selection.clear();
 	std::ostringstream text;
 	text << std::fixed << std::setprecision(2) << "Placed \"" << node->get_name() << "\" at (" << point.x << ", " << point.y << ", "
-		 << point.z << ").";
+		 << point.z << ")";
+	if (height > 0.0f)
+		text << ", " << height << " units above it";
+	text << ".";
 	set_status(text.str(), false);
 }
 
