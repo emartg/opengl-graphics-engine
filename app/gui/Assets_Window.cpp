@@ -6,10 +6,12 @@
  */
 
 #include "Assets_Window.h"
+#include "ImGuiFileDialog.h"
 
 #include "core/Core.h"
 #include "core/camera/Camera.h"
 #include "core/asset/Node_Factory.h"
+#include "core/asset/Asset_Importer.h"
 #include "core/light/Directional_Light.h"
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
@@ -30,6 +32,7 @@
 #include <iomanip>
 #include <iostream>
 #include <set>
+#include <utility>
 #include <sstream>
 #include <variant>
 
@@ -54,6 +57,11 @@ namespace
 
 	// type of the payload of the items of the window that are dragged
 	constexpr const char* ITEMS_PAYLOAD{ "ASSET_ITEMS" };
+
+	// key and size of the file dialog that chooses what to import
+	constexpr const char* IMPORT_DIALOG_KEY{ "ImportAssetsDialog" };
+	constexpr float       IMPORT_DIALOG_WIDTH{ 1000.0f };
+	constexpr float       IMPORT_DIALOG_HEIGHT{ 600.0f };
 
 	// maximum number of lines of a list in a dialog or in the Properties window before it is cut
 	constexpr std::size_t MAX_LISTED_ITEMS{ 12 };
@@ -175,6 +183,8 @@ void Assets_Window::draw(const ImVec2& position, const ImVec2& size, ImFont* bol
 	draw_dialogs();
 
 	ImGui::End();
+
+	draw_import_dialog();
 
 	// over the scene, what dropping the dragged items does (or why they are refused) replaces the text of the drag source
 	if (!scene_drop_text.empty())
@@ -324,8 +334,20 @@ void Assets_Window::draw_toolbar()
 		return ImGui::Button(label);
 	};
 
-	if (button("New Folder", true))
-		request_new_folder();
+	if (button("New / Import", true))
+		ImGui::OpenPopup("##NewAssetMenu");
+	if (ImGui::BeginPopup("##NewAssetMenu"))
+	{
+		draw_new_asset_menu_items();
+		ImGui::EndPopup();
+	}
+	const std::string duplicate_error = get_selection_duplicate_error();
+	ImGui::BeginDisabled(!duplicate_error.empty());
+	if (button("Duplicate", false))
+		duplicate_selection();
+	ImGui::EndDisabled();
+	if (!selection.is_empty() && !duplicate_error.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", duplicate_error.c_str());
 	ImGui::BeginDisabled(selection.get_paths().size() != 1);
 	if (button("Rename", false))
 		request_rename();
@@ -392,7 +414,17 @@ void Assets_Window::draw_list()
 					selection.clear();
 				}
 				else
+				{
 					click_row(row.path, ordered_paths);
+					const Asset* asset = registry.find_by_path(row.path);
+					if (asset != nullptr && asset->type == Asset_Type::MATERIAL && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+					{ // a double click on a material edits it (loading it first if the library does not have it yet)
+						std::string error;
+						material_to_edit = find_or_load_material(registry.get_root() / row.path, error);
+						if (!material_to_edit)
+							set_status("The material \"" + row.name + "\" could not be loaded: " + error, true);
+					}
+				}
 			}
 
 			draw_drag_source(row.path);
@@ -406,8 +438,10 @@ void Assets_Window::draw_list()
 			{
 				if (!selection.is_selected(row.path))
 					click_row(row.path, ordered_paths);
-				if (ImGui::MenuItem("New Folder"))
-					request_new_folder();
+				draw_new_asset_menu_items();
+				ImGui::Separator();
+				if (ImGui::MenuItem("Duplicate", nullptr, false, get_selection_duplicate_error().empty()))
+					duplicate_selection();
 				if (ImGui::MenuItem("Rename", nullptr, false, selection.get_paths().size() == 1))
 					request_rename();
 				if (ImGui::MenuItem("Delete"))
@@ -828,6 +862,190 @@ void Assets_Window::finish_placing(const std::shared_ptr<Node>& node, const glm:
 		text << ", " << height << " units above it";
 	text << ".";
 	set_status(text.str(), false);
+}
+
+std::shared_ptr<Material> Assets_Window::take_material_to_edit()
+{
+	return std::exchange(material_to_edit, nullptr);
+}
+
+std::optional<fs::path> Assets_Window::take_new_material_folder()
+{
+	return std::exchange(new_material_folder, std::nullopt);
+}
+
+bool Assets_Window::save_new_material(const std::shared_ptr<Material>& material, const fs::path& folder)
+{
+	const fs::path file = Material_Library::make_new_descriptor_path(material->get_name(), folder);
+	std::string    error;
+	if (!Material_Library::save(*material, file, error))
+	{
+		set_status("The material \"" + material->get_name() + "\" could not be saved: " + error, true);
+		return false;
+	}
+	refresh();
+	std::error_code code;
+	const fs::path  path = fs::relative(file, registry.get_root(), code);
+	if (!code && exists(path.generic_string()))
+		selection.select(path.generic_string());
+	set_status("Created the material \"" + material->get_name() + "\" in \"" + path.generic_string() + "\".", false);
+	return true;
+}
+
+void Assets_Window::draw_new_asset_menu_items()
+{
+	if (ImGui::MenuItem("New Folder"))
+		request_new_folder();
+	if (ImGui::MenuItem("New Material"))
+		new_material_folder = registry.get_root() / current_folder;
+	ImGui::Separator();
+	if (ImGui::MenuItem("Import Model..."))
+		open_import_dialog(Import_Kind::MODEL);
+	if (ImGui::MenuItem("Import Skybox..."))
+		open_import_dialog(Import_Kind::SKYBOX);
+	if (ImGui::MenuItem("Import Textures..."))
+		open_import_dialog(Import_Kind::TEXTURES);
+}
+
+std::string Assets_Window::get_selection_duplicate_error() const
+{
+	if (selection.get_paths().size() != 1)
+		return "Select one asset to duplicate it";
+	const std::string& path  = selection.get_paths().front();
+	const Asset*       asset = registry.find_by_path(path);
+	if (asset != nullptr && asset->type == Asset_Type::MATERIAL)
+		return {};
+	return registry.get_duplicate_error(path);
+}
+
+void Assets_Window::duplicate_selection()
+{
+	if (!get_selection_duplicate_error().empty())
+		return;
+	const std::string  path{ selection.get_paths().front() };
+	const Asset* const asset = registry.find_by_path(path);
+	if (asset == nullptr)
+		return;
+	warnings.clear();
+
+	std::string error;
+	if (asset->type == Asset_Type::MATERIAL)
+	{ // the copy of a material needs a name of its own, so it is made by the material library, and saved next to the original
+		const fs::path file     = registry.get_root() / path;
+		const auto     material = find_or_load_material(file, error);
+		if (!material)
+		{
+			set_status("The material \"" + name_of(path) + "\" could not be loaded: " + error, true);
+			return;
+		}
+		save_new_material(Core::get_instance()->get_material_library()->duplicate(*material), file.parent_path());
+		return;
+	}
+
+	fs::path copy;
+	if (!registry.duplicate(path, copy, error))
+	{
+		set_status("\"" + name_of(path) + "\" was not duplicated: " + error, true);
+		return;
+	}
+	selection.select(copy.generic_string());
+	set_status("Duplicated \"" + name_of(path) + "\" as \"" + name_of(copy.generic_string()) + "\".", false);
+}
+
+void Assets_Window::open_import_dialog(Import_Kind kind)
+{
+	import_kind   = kind;
+	import_folder = current_folder;
+
+	IGFD::FileDialogConfig config;
+	config.path  = import_source_directory;
+	config.flags = ImGuiFileDialogFlags_Modal;
+	const char* title{ "Import a Model" };
+	const char* filters{ "Models{.obj,.fbx,.dae,.gltf,.glb,.stl,.ply,.3ds,.blend}" };
+	config.countSelectionMax = 1;
+	if (kind == Import_Kind::SKYBOX)
+	{
+		title                    = "Import a Skybox (one .hdr image, or the six images of a cubemap)";
+		filters                  = "Skyboxes{.hdr,.png,.jpg,.jpeg}";
+		config.countSelectionMax = 6;
+	}
+	else if (kind == Import_Kind::TEXTURES)
+	{
+		title                    = "Import Textures";
+		filters                  = "Images{.png,.jpg,.jpeg,.bmp,.tga}";
+		config.countSelectionMax = 0; // any number
+	}
+	ImGuiFileDialog::Instance()->OpenDialog(IMPORT_DIALOG_KEY, title, filters, config);
+}
+
+void Assets_Window::draw_import_dialog()
+{
+	const ImGuiIO& io = ImGui::GetIO();
+	ImGui::SetNextWindowSize(ImVec2{ IMPORT_DIALOG_WIDTH, IMPORT_DIALOG_HEIGHT }, ImGuiCond_Appearing);
+	ImGui::SetNextWindowPos(
+		ImVec2{ io.DisplaySize.x * 0.5f - IMPORT_DIALOG_WIDTH * 0.5f, io.DisplaySize.y * 0.5f - IMPORT_DIALOG_HEIGHT * 0.5f },
+		ImGuiCond_Appearing);
+	if (!ImGuiFileDialog::Instance()->Display(IMPORT_DIALOG_KEY))
+		return;
+
+	if (ImGuiFileDialog::Instance()->IsOk())
+	{
+		std::vector<fs::path> files;
+		for (const auto& [name, file] : ImGuiFileDialog::Instance()->GetSelection()) files.emplace_back(file);
+		if (files.empty()) // a typed file name is not part of the selection
+			files.emplace_back(ImGuiFileDialog::Instance()->GetFilePathName());
+		import_source_directory = ImGuiFileDialog::Instance()->GetCurrentPath();
+		import_files(import_kind, files, import_folder);
+	}
+	ImGuiFileDialog::Instance()->Close();
+}
+
+void Assets_Window::import_files(Import_Kind kind, const std::vector<fs::path>& files, const std::string& folder)
+{
+	warnings.clear();
+	std::string                error;
+	std::optional<Import_Plan> plan;
+	if (kind == Import_Kind::SKYBOX)
+		plan = Asset_Importer::plan_skybox(files, error);
+	else if (kind == Import_Kind::TEXTURES)
+		plan = Asset_Importer::plan_textures(files, error);
+	else if (files.size() == 1)
+		plan = Asset_Importer::plan_model(files.front(), error);
+	else
+		error = "One model is imported at a time";
+
+	std::vector<fs::path> created;
+	if (!plan || !registry.import_files(plan->files, folder, plan->new_folder, created, error))
+	{
+		set_status("Nothing was imported. " + error + ".", true);
+		return;
+	}
+
+	// what was imported becomes the selection: the model (the window shows the folder that holds it, ready to be dragged onto the
+	// scene), the skybox, or the textures
+	selection.clear();
+	current_folder = folder;
+	if (kind == Import_Kind::MODEL)
+	{
+		const std::string model = (created.front() / plan->main_file).generic_string();
+		current_folder          = parent_of(model);
+		selection.select(model);
+	}
+	else if (kind == Import_Kind::SKYBOX)
+		selection.select(created.front().generic_string());
+	else
+		for (const fs::path& path : created) selection.toggle(path.generic_string());
+
+	const std::string into{ folder.empty() ? std::string{ "assets" } : folder };
+	std::string       what;
+	if (kind == Import_Kind::TEXTURES)
+		what = std::to_string(created.size()) + " texture(s)";
+	else
+		what = "\"" + name_of(created.front().generic_string()) + "\"" +
+			(kind == Import_Kind::MODEL ? " (" + std::to_string(plan->files.size()) + " file(s))" : std::string{});
+	set_status("Imported " + what + " into \"" + into + "\".", false);
+	warnings = plan->warnings;
+	for (const std::string& warning : warnings) std::cerr << "[WARNING::ASSETS_WINDOW::import_files] " << warning << std::endl;
 }
 
 void Assets_Window::draw_drag_source(const std::string& path)

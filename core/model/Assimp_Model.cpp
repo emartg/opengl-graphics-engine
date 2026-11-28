@@ -7,6 +7,7 @@
 #include "Assimp_Model.h"
 
 #include "mesh/Mesh.h"
+#include "../asset/Asset_Importer.h"
 #include "../Core.h"
 #include "../Node.h"
 #include "../material/Material.h"
@@ -308,48 +309,19 @@ std::vector<std::shared_ptr<Texture>> Assimp_Model::load_material_textures(aiMat
 		std::string texture_path = directory + str.C_Str(); // construct the full path to the texture file
 		std::cout << "[INFO::ASSIMP_MODEL::load_material_textures] Full texture path: \"" << texture_path << "\"" << std::endl;
 
-		// check if the texture file exists at the constructed path, and if not, try alternative paths
-		std::ifstream test_file(texture_path);
-		if (!test_file.good())
+		// check if the texture file exists at the constructed path, and if not, try the other places where it is looked for (the
+		// same ones that an import of the model copies from, see Asset_Importer::find_texture_file)
+		const std::optional<std::string> found_path = Asset_Importer::find_texture_file(directory, str.C_Str());
+		if (!found_path)
+		{
+			std::cerr << "[ERROR::ASSIMP_MODEL::load_material_textures] Could not locate texture: " << texture_path << std::endl;
+			continue;
+		}
+		if (*found_path != texture_path)
 		{
 			std::cerr << "[WARNING::ASSIMP_MODEL::load_material_textures] Texture file not found: " << texture_path << std::endl;
-
-			// texture might be just the filename without the directory,
-			// so try to locate it in the model directory and common subdirectories
-			std::string filename   = str.C_Str();
-			size_t      last_slash = filename.find_last_of("/\\"); // strip any directory from the filename
-			if (last_slash != std::string::npos)
-				filename = filename.substr(last_slash + 1);
-
-			// try multiple common subdirectories for textures within the model directory
-			std::vector<std::string> search_paths = {
-				directory + filename,
-				directory + "Textures/" + filename,
-				directory + "textures/" + filename,
-				directory + "tex/" + filename,
-			};
-
-			// check each search path for the texture file and use the first one that exists
-			bool found = false;
-			for (const auto& search_path : search_paths)
-			{
-				std::ifstream test(search_path);
-				if (test.good())
-				{ // if the file exists at this search path, use it and break out of the loop
-					texture_path = search_path;
-					found        = true;
-					std::cout << "[INFO::ASSIMP_MODEL::load_material_textures] Found texture at: " << texture_path << std::endl;
-					break;
-				}
-			}
-
-			// if the texture file was not found in any of the search paths,
-			// issue an error and skip loading this texture
-			if (!found)
-			{
-				std::cerr << "[ERROR::ASSIMP_MODEL::load_material_textures] Could not locate texture: " << filename << std::endl;
-				continue;
-			}
+			texture_path = *found_path;
+			std::cout << "[INFO::ASSIMP_MODEL::load_material_textures] Found texture at: " << texture_path << std::endl;
 		}
 
 		// check if the texture was loaded before by comparing the file paths

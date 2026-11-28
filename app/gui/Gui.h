@@ -13,6 +13,8 @@
 #include <array>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <unordered_set>
@@ -138,6 +140,8 @@ private:
 	std::string                         texture_dialog_slot;                      // texture slot whose texture the file dialog loads
 	std::array<char, 128>               new_material_name_buffer{};               // name of a new material (New Material popup)
 	std::string                         new_material_shader_name;                 // shader of a new material (New Material popup)
+	// folder where the New Material popup saves the material (asked from the Assets window), or none for the Material Editor
+	std::optional<std::filesystem::path> new_material_folder;
 	// flags for the windows to prevent focus on the first frame (indicating that the window just appeared)
 	bool scene_graph_window_just_appeared, properties_window_just_appeared, creation_window_just_appeared, debug_window_just_appeared;
 
@@ -217,6 +221,8 @@ private:
 	// Draws the Material Editor Window (if it is open), which creates, edits, saves, and reloads the materials of the
 	// material library while the scene is rendered with them
 	void draw_material_editor_window();
+	// Does what the Assets window asked for in this frame: editing a material, or creating one in its folder
+	void handle_assets_window_requests();
 	// Opens the Material Editor Window with a material
 	void open_material_editor(const std::shared_ptr<Material>& material);
 
