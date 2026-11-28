@@ -22,14 +22,11 @@
 
 #include "core/Core.h"
 #include "core/Node.h"
-#include "core/asset/Node_Factory.h"
 #include "core/camera/Camera.h"
 #include "core/light/Light.h"
 #include "core/light/Directional_Light.h"
 #include "core/light/Point_Light.h"
 #include "core/light/Spotlight.h"
-#include "core/model/Shape_Model.h"
-#include "core/model/Assimp_Model.h"
 #include "core/model/mesh/Mesh.h"
 #include "core/model/mesh/Mesh_Geometry.h"
 #include "core/managers/Node_Manager.h"
@@ -42,7 +39,6 @@
 #include "core/material/Material.h"
 #include "core/material/Material_Library.h"
 #include "core/texture/Texture.h"
-#include "core/utils/random/Random.h"
 #include "core/utils/string/String_Utils.h"
 
 // Namespaces
@@ -58,42 +54,6 @@ namespace
 	}
 } // namespace
 
-// Namespace for cubemap face handling (unnamed to limit scope to this file)
-namespace
-{
-	// the expected name tokens (case-insensitive) for each cubemap face are:
-	// right, left, top, bottom, front, back; or posx, negx, posy, negy, posz, negz;
-	// or short forms: px, nx, py, ny, pz, nz; up/down are also accepted for top/bottom
-	enum class cubemap_face_index
-	{
-		RIGHT  = 0,
-		LEFT   = 1,
-		TOP    = 2,
-		BOTTOM = 3,
-		FRONT  = 4,
-		BACK   = 5,
-		COUNT  = 6
-	};
-
-	// assigns the given path to the specified cubemap face index if it has not been assigned yet
-	// (returns true if the assignment was successful, false otherwise)
-	bool assign_cubemap_face(
-		std::array<std::string, static_cast<std::size_t>(cubemap_face_index::COUNT)>& ordered_paths,
-		std::array<bool, static_cast<std::size_t>(cubemap_face_index::COUNT)>&        path_assigned,
-		cubemap_face_index                                                            idx,
-		const std::string&                                                            path)
-	{
-		const std::size_t i = static_cast<std::size_t>(idx);
-		if (!path_assigned[i])
-		{
-			ordered_paths[i] = path;
-			path_assigned[i] = true;
-			return true;
-		}
-		return false;
-	}
-}
-
 // Static Attributes
 // -----------------
 bool GUI::proportional_scaling{ true }; // propertional scaling flag is true by default
@@ -101,31 +61,22 @@ bool GUI::proportional_scaling{ true }; // propertional scaling flag is true by 
 // Constructors
 // ------------
 GUI::GUI() :
-	randomizer{ std::make_unique<Random>() }, // create a random number generator
-	new_albedo{ 0.8f, 0.8f, 0.8f, 1.0f },     // default albedo color for new objects is light gray
-	new_position{ 0.0f },                     // default position for new objects is the origin
-	new_rotation{ 0.0f },                     // default rotation for new objects is no rotation (identity quaternion)
-	new_direction{ 0.0f, 0.0f, -1.0f },       // default direction for new objects is negative z-axis
-	new_scale{ 1.0f },                        // default scale for new objects is 1.0
-	new_inner_cutoff{ 12.5f },                // default inner cutoff angle for new spotlights
-	new_outer_cutoff{ 32.5f },                // default outer cutoff angle for new spotlights
-	medium_font{ nullptr },                   // medium font for the GUI (default font) is nullptr initially
-	bold_font{ nullptr }                      // bold font for the GUI is nullptr initially
+	medium_font{ nullptr }, // medium font for the GUI (default font) is nullptr initially
+	bold_font{ nullptr }    // bold font for the GUI is nullptr initially
 {
 	init_gui_layout_attributes(); // initialize the display size-independent layout attributes
 	// initialize the positions and sizes of the GUI windows to default values
 	// (since they require the ImGui context to be created first to access the ImGui IO object)
 	// (each attribute is assigned separately, since chaining them with commas would only assign the last one)
 	scene_graph_window_position = properties_window_position = ImVec2{ 0.0f, 0.0f };
-	creation_window_position = debug_window_position = ImVec2{ 0.0f, 0.0f };
-	assets_window_position                           = ImVec2{ 0.0f, 0.0f };
-	assets_window_size                               = ImVec2{ 0.0f, 0.0f };
+	debug_window_position                                    = ImVec2{ 0.0f, 0.0f };
+	assets_window_position                                   = ImVec2{ 0.0f, 0.0f };
+	assets_window_size                                       = ImVec2{ 0.0f, 0.0f };
 	scene_graph_window_size = properties_window_size = ImVec2{ 0.0f, 0.0f };
-	creation_window_size = debug_window_size = ImVec2{ 0.0f, 0.0f };
+	debug_window_size                                = ImVec2{ 0.0f, 0.0f };
 	// initialize the flags for the windows to prevent focus on the first frame
 	scene_graph_window_just_appeared = true;
 	properties_window_just_appeared  = true;
-	creation_window_just_appeared    = true;
 	debug_window_just_appeared       = true;
 }
 
@@ -171,11 +122,11 @@ void GUI::draw()
 void GUI::init_gui_layout_attributes()
 {
 	// the default layout: each bar takes a quarter of the width of the display; the Scene Graph takes a little more than half of
-	// the left bar, and the Properties and the Debug windows twice the height of the Creation window
+	// the left bar, and the Properties window a little more than half of the right bar
 	left_bar_relative_width  = 0.25f;
 	right_bar_relative_width = 0.25f;
 	left_bar_shares          = { 0.55f, 0.45f };
-	right_bar_shares         = { 0.4f, 0.2f, 0.4f };
+	right_bar_shares         = { 0.55f, 0.45f };
 }
 
 void GUI::configure_gui_style()
@@ -277,10 +228,9 @@ void GUI::configure_gui_layout()
 		Bar_Window{ show_scene_graph_window, &left_bar_shares[0], &scene_graph_window_position, &scene_graph_window_size },
 		Bar_Window{ show_assets_window, &left_bar_shares[1], &assets_window_position, &assets_window_size }
 	};
-	const std::array<Bar_Window, 3> right_windows{
+	const std::array<Bar_Window, 2> right_windows{
 		Bar_Window{ show_properties_window, &right_bar_shares[0], &properties_window_position, &properties_window_size },
-		Bar_Window{ show_creation_window, &right_bar_shares[1], &creation_window_position, &creation_window_size },
-		Bar_Window{ show_debug_window, &right_bar_shares[2], &debug_window_position, &debug_window_size }
+		Bar_Window{ show_debug_window, &right_bar_shares[1], &debug_window_position, &debug_window_size }
 	};
 
 	// the width of a bar in pixels, kept within its limits (a narrow display may not hold the smallest width), or 0 if none of
@@ -446,7 +396,6 @@ void GUI::draw_gui_windows()
 	assets_window.draw(assets_window_position, assets_window_size, bold_font, &show_assets_window);
 	handle_assets_window_requests();
 	draw_properties_window();
-	draw_creation_window();
 	draw_debug_window();
 	draw_layout_splitters();
 	draw_material_editor_window();
@@ -481,12 +430,19 @@ void GUI::draw_main_menu_bar()
 		ImGui::MenuItem("Scene Graph", nullptr, &show_scene_graph_window);
 		ImGui::MenuItem("Assets", nullptr, &show_assets_window);
 		ImGui::MenuItem("Properties", nullptr, &show_properties_window);
-		ImGui::MenuItem("Creation", nullptr, &show_creation_window);
 		ImGui::MenuItem("Debug", nullptr, &show_debug_window);
+		ImGui::Separator();
+		if (ImGui::MenuItem("Material Editor", nullptr, material_editor_open))
+		{ // a floating window, opened on the material that it showed last, or on the default material
+			if (material_editor_open)
+				material_editor_open = false;
+			else
+				open_material_editor(nullptr);
+		}
 		ImGui::Separator();
 		if (ImGui::MenuItem("Show All Windows"))
 		{
-			show_scene_graph_window = show_assets_window = show_properties_window = show_creation_window = show_debug_window = true;
+			show_scene_graph_window = show_assets_window = show_properties_window = show_debug_window = true;
 		}
 		if (ImGui::MenuItem("Reset Layout"))
 			reset_gui_layout();
@@ -512,7 +468,7 @@ void GUI::reset_gui_layout()
 {
 	// every window is shown again, and the side bars take their default widths and shares (the windows follow them from the
 	// next frame, since configure_gui_layout places them every frame)
-	show_scene_graph_window = show_assets_window = show_properties_window = show_creation_window = show_debug_window = true;
+	show_scene_graph_window = show_assets_window = show_properties_window = show_debug_window = true;
 	init_gui_layout_attributes();
 
 	// log info message
@@ -733,131 +689,6 @@ void GUI::draw_properties_window()
 		{                                            // if the window just appeared (first frame), prevent it from being focused
 			ImGui::SetWindowFocus(nullptr);          // set focus to no window
 			properties_window_just_appeared = false; // no longer the first frame
-		}
-	}
-}
-
-void GUI::draw_creation_window()
-{
-	if (!show_creation_window)
-		return;
-
-	// the position and the size come from the layout of the side bars (configure_gui_layout), every frame
-	ImGui::SetNextWindowSize(creation_window_size, ImGuiCond_Always);
-	ImGui::SetNextWindowPos(creation_window_position, ImGuiCond_Always);
-
-	{ // show a window that contains buttons to add new objects to the scene
-		// begin the Creation window
-		ImGui::PushFont(bold_font);
-		ImGui::Begin("CREATION", &show_creation_window, BAR_WINDOW_FLAGS);
-		ImGui::PopFont();
-
-		// button to add a new directional light to the scene
-		if (ImGui::Button("Create Directional Light", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-		{ // if the button is clicked
-			ImGui::OpenPopup("Create Directional Light");
-			// set random initial values
-			new_albedo    = randomizer->generate_random_color();
-			new_position  = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-			new_direction = randomizer->generate_random_direction();
-		}
-		draw_create_directional_light_popup(); // draw the popup to create a new directional light
-
-		// button to add a new point light to the scene
-		if (ImGui::Button("Create Point Light", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-		{ // if the button is clicked
-			ImGui::OpenPopup("Create Point Light");
-			// set random initial values
-			new_albedo   = randomizer->generate_random_color();
-			new_position = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-		}
-		draw_create_point_light_popup(); // draw the popup to create a new point light
-
-		// button to add a new spotlight to the scene
-		if (ImGui::Button("Create Spotlight", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-		{ // if the button is clicked
-			ImGui::OpenPopup("Create Spotlight");
-			// set random initial values
-			new_albedo    = randomizer->generate_random_color();
-			new_position  = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-			new_direction = randomizer->generate_random_direction();
-		}
-		draw_create_spotlight_popup(); // draw the popup to create a new spotlight
-
-		// button to add a new plane shape to the scene
-		if (ImGui::Button("Create Plane Shape", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-		{ // if the button is clicked
-			ImGui::OpenPopup("Create Plane Shape");
-			// randomize the albedo and position of the new plane shape
-			new_albedo   = randomizer->generate_random_color();
-			new_position = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-			// initialize the rotation and scale of the new plane shape with default values
-			new_rotation = glm::vec3{ 0.0f };
-			new_scale    = glm::vec3{ 1.0f };
-		}
-		draw_create_plane_shape_popup(); // draw the popup to create a new plane shape
-
-		// buttom to add a new cube shape to the scene
-		if (ImGui::Button("Create Cube Shape", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-		{ // if the button is clicked
-			ImGui::OpenPopup("Create Cube Shape");
-			// randomize the albedo and position of the new cube shape
-			new_albedo   = randomizer->generate_random_color();
-			new_position = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-			// initialize the rotation and scale of the new cube shape with default values
-			new_rotation = glm::vec3{ 0.0f };
-			new_scale    = glm::vec3{ 1.0f };
-		}
-		draw_create_cube_shape_popup(); // draw the popup to create a new cube shape
-
-		// button to import a new model from a file
-		if (ImGui::Button("Import Model", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-		{ // if the button is clicked
-			// file dialog configuration
-			IGFD::FileDialogConfig fileDialogConfig;
-			fileDialogConfig.path = Core::get_instance()->get_asset_path("models"); // initial directory to open the file dialog
-			fileDialogConfig.countSelectionMax = 1;                                 // for now, allow only one file to be selected
-			fileDialogConfig.flags             = ImGuiFileDialogFlags_Modal;        // no special flags for the file dialog
-
-			// open a file dialog to select a model file
-			ImGuiFileDialog::Instance()->OpenDialog(
-				"ChooseFileDlgKey",                                              // unique key for the file dialog
-				"Choose 3D Model File",                                          // title of the file dialog
-				".obj, .fbx, .dae, .gltf, .glb, .stl, .ply, .3ds, .max, .blend", // supported file extensions
-				fileDialogConfig                                                 // file dialog configuration
-			);
-		}
-		draw_import_model_popup(); // draw the popup for importing a new model
-
-		// button to import a new skybox from 6 image files
-		if (ImGui::Button("Import Skybox", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-		{ // if the button is clicked
-			// file dialog configuration
-			IGFD::FileDialogConfig fileDialogConfig;
-			fileDialogConfig.path              = Core::get_instance()->get_asset_path("skyboxes"); // initial directory for the file dialog
-			fileDialogConfig.countSelectionMax = 6;                                                // allow up to 6 files to be selected
-			fileDialogConfig.flags             = ImGuiFileDialogFlags_Modal;                       // no special flags for the file dialog
-
-			// open a file dialog to select skybox image files
-			ImGuiFileDialog::Instance()->OpenDialog(
-				"ChooseSkyboxDlgKey",        // unique key for the file dialog
-				"Choose Skybox Image Files", // title of the file dialog
-				".jpg,.jpeg,.png,.hdr",      // supported file extensions
-				fileDialogConfig             // file dialog configuration
-			);
-		}
-		draw_import_skybox_popup(); // draw the popup for importing a new skybox textures
-
-		// button to open the Material Editor, which creates and edits the materials of the material library
-		if (ImGui::Button("Material Editor", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-			open_material_editor(nullptr); // the material it showed last time, or the default material
-
-		ImGui::End(); // end the create Objects window
-
-		if (creation_window_just_appeared)
-		{                                          // if the window just appeared (first frame), prevent it from being focused
-			ImGui::SetWindowFocus(nullptr);        // set focus to no window
-			creation_window_just_appeared = false; // no longer the first frame
 		}
 	}
 }
@@ -1267,7 +1098,7 @@ void GUI::draw_material_editor_window()
 	auto        core             = Core::get_instance();
 	const auto& material_library = core->get_material_library();
 
-	// edit the default material if no material was chosen (e.g., when the window is opened from the Creation Window)
+	// edit the default material if no material was chosen (e.g., when the window is opened from the View menu)
 	if (!edited_material)
 		edited_material = material_library->get(Material_Library::DEFAULT_MATERIAL);
 
@@ -2039,701 +1870,6 @@ void GUI::draw_model_controls(Node* model)
 	ImGui::EndDisabled(); // end of the transform
 
 	ImGui::PopID(); // use PopID to end the unique id scope for the model
-}
-
-
-void GUI::add_light(const std::shared_ptr<Light>& light)
-{
-	auto& node_manager = Core::get_instance()->get_node_manager();
-	// register the gizmo child for selection and picking, then the light
-	if (auto gizmo = light->get_gizmo())
-		node_manager->add_node(gizmo);
-	node_manager->add_node(light);
-}
-
-void GUI::draw_create_directional_light_popup()
-{
-	if (ImGui::BeginPopupModal("Create Directional Light", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-	{ // if the popup is open
-		// display a message to the user
-		ImGui::PushFont(bold_font);
-		ImGui::Text("Set initial properties for the new Directional Light\n");
-		ImGui::PopFont();
-
-		ImGui::Separator();
-
-		// display controls to set the color, position, and direction of the new directional light
-		// (the color picker should only be RGB, no alpha channel)
-		glm::vec3 albedo_rgb = new_albedo;
-		draw_color_control("Albedo", albedo_rgb);
-		new_albedo = glm::vec4(albedo_rgb, 1.0f); // set alpha to 1.0f
-		draw_vec3_control(
-			"Position",
-			new_position,
-			false, // this is not a scale control
-			MIN_POSITION_VALUE,
-			MAX_POSITION_VALUE,
-			INPUT_FIELD_WIDTH,
-			POSITION_SPEED,
-			POSITION_RESET_VALUE);
-		draw_vec3_control(
-			"Direction",
-			new_direction,
-			false, // this is not a scale control
-			MIN_DIRECTION_VALUE,
-			MAX_DIRECTION_VALUE,
-			INPUT_FIELD_WIDTH,
-			DIRECTION_SPEED,
-			DIRECTION_RESET_VALUE);
-
-		ImGui::Separator();
-
-		// display a button to randomize the properties of the new directional light
-		if (ImGui::Button("Randomize", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the Randomize button is clicked
-			// generate random values for the new directional light's properties
-			new_albedo    = randomizer->generate_random_color();
-			new_position  = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-			new_direction = randomizer->generate_random_direction();
-		}
-
-		// display a button to add the new directional light
-		ImGui::SameLine();
-		if (ImGui::Button("Create", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the create button is clicked
-			// create a new directional light with the specified properties, as a light asset would describe it
-			Light_Descriptor descriptor;
-			descriptor.name      = "Directional Light";
-			descriptor.type      = Light_Type::DIRECTIONAL_LIGHT;
-			descriptor.diffuse   = new_albedo;
-			descriptor.direction = new_direction;
-			add_light(Node_Factory::create_light(descriptor, new_position));
-
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		// display a button to cancel the operation and close the popup
-		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{                               // if the Cancel button is clicked
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		ImGui::EndPopup();
-	}
-}
-
-void GUI::draw_create_point_light_popup()
-{
-	if (ImGui::BeginPopupModal("Create Point Light", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-	{ // if the popup is open
-		// display a message to the user
-		ImGui::PushFont(bold_font);
-		ImGui::Text("Set initial properties for the new Point Light\n");
-		ImGui::PopFont();
-
-		ImGui::Separator();
-
-		// display controls to set the color and position of the new point light
-		// (the color picker should only be RGB, no alpha channel)
-		glm::vec3 albedo_rgb = new_albedo;
-		draw_color_control("Albedo", albedo_rgb);
-		new_albedo = glm::vec4(albedo_rgb, 1.0f); // set alpha to 1.0f
-		draw_vec3_control(
-			"Position",
-			new_position,
-			false, // this is not a scale control
-			MIN_POSITION_VALUE,
-			MAX_POSITION_VALUE,
-			INPUT_FIELD_WIDTH,
-			POSITION_SPEED,
-			POSITION_RESET_VALUE);
-
-		ImGui::Separator();
-
-		// display a button to randomize the properties of the new point light
-		if (ImGui::Button("Randomize", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the Randomize button is clicked
-			// generate random values for the new point light's properties
-			new_albedo   = randomizer->generate_random_color();
-			new_position = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-		}
-
-		// display a button to add the new point light
-		ImGui::SameLine();
-		if (ImGui::Button("Create", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the create button is clicked
-			// create a new point light with the specified properties, as a light asset would describe it
-			Light_Descriptor descriptor;
-			descriptor.name    = "Point Light";
-			descriptor.type    = Light_Type::POINT_LIGHT;
-			descriptor.diffuse = new_albedo;
-			add_light(Node_Factory::create_light(descriptor, new_position));
-
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		// display a button to cancel the operation and close the popup
-		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{                               // if the Cancel button is clicked
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-		ImGui::EndPopup();
-	}
-}
-
-void GUI::draw_create_spotlight_popup()
-{
-	if (ImGui::BeginPopupModal("Create Spotlight", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-	{ // if the popup is open
-		// display a message to the user
-		ImGui::PushFont(bold_font);
-		ImGui::Text("Set initial properties for the new Spotlight\n");
-		ImGui::PopFont();
-
-		ImGui::Separator();
-
-		// display controls to set the color, position, direction, and cut-off angles of the new spotlight
-		// (the color picker should only be RGB, no alpha channel)
-		glm::vec3 albedo_rgb = new_albedo;
-		draw_color_control("Albedo", albedo_rgb);
-		new_albedo = glm::vec4(albedo_rgb, 1.0f); // set alpha to 1.0f
-		draw_vec3_control(
-			"Position",
-			new_position,
-			false, // this is not a scale control
-			MIN_POSITION_VALUE,
-			MAX_POSITION_VALUE,
-			INPUT_FIELD_WIDTH,
-			POSITION_SPEED,
-			POSITION_RESET_VALUE);
-		draw_vec3_control(
-			"Direction",
-			new_direction,
-			false, // this is not a scale control
-			MIN_DIRECTION_VALUE,
-			MAX_DIRECTION_VALUE,
-			INPUT_FIELD_WIDTH,
-			DIRECTION_SPEED,
-			DIRECTION_RESET_VALUE);
-		ImGui::Text("Cut-Off Angles (in degrees):");
-		// initialize the inner and outer cut-off angles with default values before drawing the controls
-		draw_float_control(
-			"Inner",
-			new_inner_cutoff,
-			MIN_CUTOFF_VALUE,
-			MAX_CUTOFF_VALUE, // inner_cutoff <= outer_cutoff
-			INPUT_FIELD_WIDTH,
-			CUTOFF_ANGLES_SPEED,
-			INNER_CUTOFF_RESET_VALUE);
-		draw_float_control(
-			"Outer",
-			new_outer_cutoff,
-			new_inner_cutoff,
-			MAX_CUTOFF_VALUE, // outer_cutoff >= inner_cutoff
-			INPUT_FIELD_WIDTH,
-			CUTOFF_ANGLES_SPEED,
-			OUTER_CUTOFF_RESET_VALUE);
-
-		ImGui::Separator();
-
-		// display a button to randomize the properties of the new spotlight
-		if (ImGui::Button("Randomize", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the Randomize button is clicked
-			// generate random values for the new spotlight's properties
-			new_albedo       = randomizer->generate_random_color();
-			new_position     = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-			new_direction    = randomizer->generate_random_direction();
-			new_inner_cutoff = randomizer->generate_random_float(MIN_CUTOFF_VALUE, MAX_CUTOFF_VALUE);
-			new_outer_cutoff = randomizer->generate_random_float(
-				new_inner_cutoff, // ensure outer cut-off is greater than inner cut-off
-				MAX_CUTOFF_VALUE);
-		}
-
-		// display a button to add the new spotlight
-		ImGui::SameLine();
-		if (ImGui::Button("Create", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the create button is clicked
-			// create a new spotlight with the specified properties, as a light asset would describe it (with the default
-			// cut-off angles of a spotlight, as before: the light never took the cut-off angles of this popup)
-			Light_Descriptor descriptor;
-			descriptor.name      = "Spotlight";
-			descriptor.type      = Light_Type::SPOTLIGHT;
-			descriptor.diffuse   = new_albedo;
-			descriptor.direction = new_direction;
-			add_light(Node_Factory::create_light(descriptor, new_position));
-
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		// display a button to cancel the operation and close the popup
-		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{                               // if the Cancel button is clicked
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		ImGui::EndPopup();
-	}
-}
-
-void GUI::draw_create_plane_shape_popup()
-{
-	// get the node manager from the Core instance
-	auto& node_manager = Core::get_instance()->get_node_manager();
-
-	if (ImGui::BeginPopupModal("Create Plane Shape", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-	{ // if the popup is open
-		// display a message to the user
-		ImGui::PushFont(bold_font);
-		ImGui::Text("Set initial properties for the new Plane Shape\n");
-		ImGui::PopFont();
-
-		ImGui::Separator();
-
-		// display controls to set the color, position, and size of the new plane shape
-		draw_color_control("Color", new_albedo);
-		draw_vec3_control(
-			"Position",
-			new_position,
-			false, // this is not a scale control
-			MIN_POSITION_VALUE,
-			MAX_POSITION_VALUE,
-			INPUT_FIELD_WIDTH,
-			POSITION_SPEED,
-			POSITION_RESET_VALUE);
-		draw_vec3_control(
-			"Rotation",
-			new_rotation,
-			false, // this is not a scale control
-			MIN_ROTATION_VALUE,
-			MAX_ROTATION_VALUE,
-			INPUT_FIELD_WIDTH,
-			ROTATION_SPEED,
-			ROTATION_RESET_VALUE);
-		draw_vec3_control(
-			"Scale",
-			new_scale,
-			true, // this is the scale control
-			MIN_SCALE_VALUE,
-			MAX_SCALE_VALUE,
-			INPUT_FIELD_WIDTH,
-			SCALE_SPEED * 5.0f,
-			SCALE_RESET_VALUE);
-
-		ImGui::Separator();
-
-		// display a button to randomize the properties of the new plane shape
-		if (ImGui::Button("Randomize", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the Randomize button is clicked
-			// generate random values for the new plane shape's properties
-			new_albedo   = randomizer->generate_random_color();
-			new_position = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-		}
-
-		// display a button to add the new plane shape
-		ImGui::SameLine();
-		if (ImGui::Button("Create", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the create button is clicked
-			// create a plane shape with the specified properties, as a shape asset would describe it (two-sided)
-			Shape_Descriptor descriptor;
-			descriptor.name         = "Plane Shape";
-			descriptor.primitive    = Shape_Primitive::PLANE;
-			descriptor.color        = new_albedo;
-			descriptor.is_two_sided = true;
-			auto plane_shape        = Node_Factory::create_shape(descriptor, new_position);
-			// the scale and the rotation of the popup
-			plane_shape->set_scale(new_scale);
-			plane_shape->set_rotation_in_euler_angles(new_rotation);
-
-			// add the new plane shape to the engine
-			node_manager->add_node(std::move(plane_shape));
-
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		// display a button to cancel the operation and close the popup
-		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{                               // if the Cancel button is clicked
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		ImGui::EndPopup();
-	}
-}
-
-void GUI::draw_create_cube_shape_popup()
-{
-	// get the node manager from the Core instance
-	auto& node_manager = Core::get_instance()->get_node_manager();
-
-	if (ImGui::BeginPopupModal("Create Cube Shape", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-	{ // if the popup is open
-		// display a message to the user
-		ImGui::PushFont(bold_font);
-		ImGui::Text("Set initial properties for the new Cube Shape\n");
-		ImGui::PopFont();
-
-		ImGui::Separator();
-
-		// display controls to set the color, position, and size of the new cube shape
-		draw_color_control("Color", new_albedo);
-		draw_vec3_control(
-			"Position",
-			new_position,
-			false, // this is not a scale control
-			MIN_POSITION_VALUE,
-			MAX_POSITION_VALUE,
-			INPUT_FIELD_WIDTH,
-			POSITION_SPEED,
-			POSITION_RESET_VALUE);
-		draw_vec3_control(
-			"Rotation",
-			new_rotation,
-			false, // this is not a scale control
-			MIN_ROTATION_VALUE,
-			MAX_ROTATION_VALUE,
-			INPUT_FIELD_WIDTH,
-			ROTATION_SPEED,
-			ROTATION_RESET_VALUE);
-		draw_vec3_control(
-			"Scale",
-			new_scale,
-			true, // this is the scale control
-			MIN_SCALE_VALUE,
-			MAX_SCALE_VALUE,
-			INPUT_FIELD_WIDTH,
-			SCALE_SPEED * 5.0f,
-			SCALE_RESET_VALUE);
-
-		ImGui::Separator();
-
-		// display a button to randomize the properties of the new cube shape
-		if (ImGui::Button("Randomize", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the Randomize button is clicked
-			// generate random values for the new cube shape's properties
-			new_albedo   = randomizer->generate_random_color();
-			new_position = randomizer->generate_random_position(glm::vec3(0.0f), MIN_DISTANCE_TO_ORIGIN, MAX_DISTANCE_TO_ORIGIN);
-		}
-
-		// display a button to add the new cube shape
-		ImGui::SameLine();
-		if (ImGui::Button("Create", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{ // if the create button is clicked
-			// create a cube shape with the specified properties, as a shape asset would describe it
-			Shape_Descriptor descriptor;
-			descriptor.name      = "Cube Shape";
-			descriptor.primitive = Shape_Primitive::CUBE;
-			descriptor.color     = new_albedo;
-			auto cube_shape      = Node_Factory::create_shape(descriptor, new_position);
-			// the scale and the rotation of the popup
-			cube_shape->set_scale(new_scale);
-			cube_shape->set_rotation_in_euler_angles(new_rotation);
-
-			// add the new cube shape to the engine
-			node_manager->add_node(std::move(cube_shape));
-
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		// display a button to cancel the operation and close the popup
-		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(POPUP_BUTTON_WIDTH, 0.0f)))
-		{                               // if the Cancel button is clicked
-			ImGui::CloseCurrentPopup(); // close the popup
-		}
-
-		ImGui::EndPopup();
-	}
-}
-
-void GUI::draw_import_model_popup()
-{
-	// get the node manager from the Core instance
-	auto& node_manager = Core::get_instance()->get_node_manager();
-
-	ImGuiIO& io = ImGui::GetIO(); // get ImGui IO object for display size
-
-	// set the size and position of the next window to display the file dialog adequately,
-	// centered on the display and with a predefined size
-	ImGui::SetNextWindowSize(ImVec2(FILE_DIALOG_POPUP_WIDTH, FILE_DIALOG_POPUP_HEIGHT), ImGuiCond_Appearing);
-	ImGui::SetNextWindowPos(
-		ImVec2(io.DisplaySize.x * 0.5f - FILE_DIALOG_POPUP_WIDTH * 0.5f, io.DisplaySize.y * 0.5f - FILE_DIALOG_POPUP_HEIGHT * 0.5f),
-		ImGuiCond_Appearing);
-
-	// check if the file dialog is displayed and if the user selected a file
-	if (ImGuiFileDialog::Instance()->Display("ChooseFileDlgKey"))
-	{ // if the file dialog is displayed
-		if (ImGuiFileDialog::Instance()->IsOk())
-		{ // if the user clicked the OK button (or double-clicked a file, i.e. selected a file)
-			// get the selected file path and name
-			std::string file_path = ImGuiFileDialog::Instance()->GetFilePathName();
-			std::string file_name = ImGuiFileDialog::Instance()->GetCurrentFileName();
-
-			// normalize slashes to forward slashes for cross-platform texture loading
-			std::replace(file_path.begin(), file_path.end(), '\\', '/');
-
-			// convert the filename to a clean display name:
-			// remove the file extension, replace underscores and hyphens with spaces,
-			// and capitalize the first letter of each word (title case)
-			std::string file_display_name = String_Utils::to_clean_display_name(file_name);
-
-			// create a new model with the clean display name and the file path,
-			// which will be loaded by Assimp_Model's constructor
-			auto assimp_model = std::make_shared<Assimp_Model>(file_display_name, file_path);
-
-			// convert the model's id to string and set it as part of the model's name
-			assimp_model->set_name(String_Utils::generate_id_prefixed_name(assimp_model));
-
-			// add the new model to the engine
-			node_manager->add_node(std::move(assimp_model));
-		}
-
-		ImGuiFileDialog::Instance()->Close(); // close the file dialog
-	}
-}
-
-void GUI::draw_import_skybox_popup()
-{
-	// get the scene manager from the Core instance
-	auto& scene_manager = Core::get_instance()->get_scene_manager();
-
-	ImGuiIO& io = ImGui::GetIO(); // get ImGui IO object for display size
-
-	// static state for the error modals and reopening the file dialog, preserved across frames
-	static bool        show_count_error{ false };          // true if number of selected images is != 6 or 1
-	static bool        show_mapping_error{ false };        // true if the selected images cannot be mapped
-	static std::string error_popup_message{};              // message to display in the error popup
-	static bool        should_reopen_file_dialog{ false }; // true if the file dialog should be reopened
-
-	// set the size and position of the next window to display the file dialog adequately
-	ImGui::SetNextWindowSize(ImVec2(FILE_DIALOG_POPUP_WIDTH, FILE_DIALOG_POPUP_HEIGHT), ImGuiCond_Appearing);
-	ImGui::SetNextWindowPos(
-		ImVec2(io.DisplaySize.x * 0.5f - FILE_DIALOG_POPUP_WIDTH * 0.5f, io.DisplaySize.y * 0.5f - FILE_DIALOG_POPUP_HEIGHT * 0.5f),
-		ImGuiCond_Appearing);
-
-	// main loop for the file dialog display and handling
-	if (ImGuiFileDialog::Instance()->Display("ChooseSkyboxDlgKey"))
-	{ // if the file dialog is displayed
-		if (ImGuiFileDialog::Instance()->IsOk())
-		{ // if the user clicked the OK button (or double-clicked a file)
-			const auto& selection = ImGuiFileDialog::Instance()->GetSelection();
-			bool        validation_passed{ true }; // assume validation passed unless an error is found
-
-			// local helper lambda to parse cubemap face names from a set of paths
-			// (this avoids code duplication between the validation and import steps)
-			auto parse_cubemap_faces = [](const std::vector<std::string>& paths, std::vector<std::string>& ordered_face_paths) -> bool {
-				// get the number of cubemap faces
-				constexpr std::size_t cubemap_face_count = static_cast<std::size_t>(cubemap_face_index::COUNT);
-				// prepare arrays to hold ordered paths and track assigned faces
-				std::array<std::string, cubemap_face_count> ordered_paths{};
-				std::array<bool, cubemap_face_count>        path_assigned{};
-
-				// iterate over the selected file paths to infer face ordering
-				for (const auto& full_path : paths)
-				{
-					// extract filename from the full path and convert to lowercase
-					const std::string file_name = String_Utils::to_lowercase_from_copy(full_path.substr(full_path.find_last_of("/\\") + 1));
-
-					bool matched{ false }; // track if a match was found for this filename
-
-					if (file_name.find("right") != std::string::npos || file_name.find("posx") != std::string::npos ||
-						file_name.find("px") != std::string::npos)
-						matched = assign_cubemap_face(ordered_paths, path_assigned, cubemap_face_index::RIGHT, full_path);
-					else if (
-						file_name.find("left") != std::string::npos || file_name.find("negx") != std::string::npos ||
-						file_name.find("nx") != std::string::npos)
-						matched = assign_cubemap_face(ordered_paths, path_assigned, cubemap_face_index::LEFT, full_path);
-					else if (
-						file_name.find("top") != std::string::npos || file_name.find("posy") != std::string::npos ||
-						file_name.find("py") != std::string::npos || file_name.find("up") != std::string::npos)
-						matched = assign_cubemap_face(ordered_paths, path_assigned, cubemap_face_index::TOP, full_path);
-					else if (
-						file_name.find("bottom") != std::string::npos || file_name.find("negy") != std::string::npos ||
-						file_name.find("ny") != std::string::npos || file_name.find("down") != std::string::npos)
-						matched = assign_cubemap_face(ordered_paths, path_assigned, cubemap_face_index::BOTTOM, full_path);
-					else if (
-						file_name.find("front") != std::string::npos || file_name.find("posz") != std::string::npos ||
-						file_name.find("pz") != std::string::npos)
-						matched = assign_cubemap_face(ordered_paths, path_assigned, cubemap_face_index::FRONT, full_path);
-					else if (
-						file_name.find("back") != std::string::npos || file_name.find("negz") != std::string::npos ||
-						file_name.find("nz") != std::string::npos)
-						matched = assign_cubemap_face(ordered_paths, path_assigned, cubemap_face_index::BACK, full_path);
-
-					if (!matched)
-						return false; // if no match was found, parsing fails for this filename
-				}
-
-				// if not all faces have been assigned a path, parsing fails
-				if (!std::all_of(path_assigned.begin(), path_assigned.end(), [](bool b) { return b; }))
-					return false;
-
-				// on success, populate the output vector and return true
-				ordered_face_paths.assign(ordered_paths.begin(), ordered_paths.end());
-				return true;
-			};
-
-			// validate the number of selected files and proceed accordingly
-			if (selection.size() == 1)
-			{ // if the user selected a single file (assumed to be an HDR equirectangular map)
-				const std::string& single_file_name = selection.begin()->first; // get the filename
-				std::string        lowercase_name   = single_file_name;
-				std::transform(lowercase_name.begin(), lowercase_name.end(), lowercase_name.begin(), [](unsigned char c) {
-					return static_cast<char>(std::tolower(c));
-				});
-				bool is_hdr = lowercase_name.size() >= 4 && lowercase_name.rfind(".hdr") == lowercase_name.size() - 4;
-
-				if (!is_hdr)
-				{ // if the selected file is not an .hdr file, the selection is invalid
-					validation_passed   = false;
-					show_count_error    = true;
-					error_popup_message = "A single file must have the .hdr extension";
-					std::cerr << "[ERROR::GUI::draw_import_skybox_popup] Single selected file is not .hdr: " << single_file_name
-							  << std::endl;
-				}
-			}
-			else if (selection.size() == 6)
-			{ // if the user selected six files (assumed to form a cubemap), attempt to infer order
-				std::vector<std::string> paths;
-				for (const auto& pair : selection)
-				{
-					std::string path = pair.second;
-					std::replace(path.begin(), path.end(), '\\', '/');
-					paths.push_back(path);
-				}
-
-				std::vector<std::string> ordered_face_paths; // will be populated by the parser
-				if (!parse_cubemap_faces(paths, ordered_face_paths))
-				{ // if parsing fails, the selection is invalid
-					validation_passed   = false;
-					show_mapping_error  = true;
-					error_popup_message = "Could not infer cubemap face ordering from file names.\n"
-										  "Filenames must contain tokens like: right, left, top, bottom, front, back.\n"
-										  "Alternatives: posx, negx, posy, negy, posz, negz; or px, nx, py, ny, pz, nz.\n"
-										  "Up/down are also accepted for top/bottom";
-					std::cerr << "[ERROR::GUI::draw_import_skybox_popup] "
-								 "Could not map cubemap faces from filenames, valid names must contain "
-								 "tokens like:\n\tright, left, top, bottom, front, back; or posx, negx, posy, negy, "
-								 "posz, negz; \n\tor px, nx, py, ny, pz, nz. "
-								 "Up/down are also accepted for top/bottom"
-							  << std::endl;
-				}
-			}
-			else
-			{ // if the user selected a number of files other than 1 or 6, it's an invalid selection
-				validation_passed   = false;
-				show_count_error    = true;
-				error_popup_message = "Invalid number of files selected.\n"
-									  "Please select either 1 .hdr file or 6 image files (.png, .jpg, .jpeg)";
-				std::cerr << "[ERROR::GUI::draw_import_skybox_popup] Invalid number of files selected: " << selection.size() << std::endl;
-			}
-
-			// handle the successful validation case by importing the corresponding skybox texture
-			if (validation_passed)
-			{
-				if (selection.size() == 1)
-				{ // create the skybox texture from the equirectangular .hdr image
-					std::string path = selection.begin()->second;
-					std::replace(path.begin(), path.end(), '\\', '/');
-					auto skybox_texture = std::make_shared<Texture>("Skybox HDR Equirectangular", path, true);
-					scene_manager->set_skybox(std::move(skybox_texture));
-					std::cout << "[SUCCESS::GUI::draw_import_skybox_popup] "
-								 "Successfully imported HDR equirectangular skybox"
-							  << std::endl;
-				}
-				else if (selection.size() == 6)
-				{ // create the cubemap texture from the ordered face paths
-					std::vector<std::string> paths;
-					for (const auto& pair : selection)
-					{
-						std::string path = pair.second;
-						std::replace(path.begin(), path.end(), '\\', '/');
-						paths.push_back(path);
-					}
-					std::vector<std::string> ordered_face_paths;
-					parse_cubemap_faces(paths, ordered_face_paths); // will succeed as it was validated
-					auto skybox_texture = std::make_shared<Texture>("Skybox Cubemap", ordered_face_paths);
-					scene_manager->set_skybox(std::move(skybox_texture));
-					std::cout << "[SUCCESS::GUI::draw_import_skybox_popup] "
-								 "Successfully imported cubemap skybox"
-							  << std::endl;
-				}
-				should_reopen_file_dialog = false; // ensure no dialog is reopened on success
-			}
-			else
-			{ // on failure, set flag to reopen the file dialog when the error popup is closed
-				should_reopen_file_dialog = true;
-			}
-
-			// always close the file dialog after processing the selection, valid or invalid
-			ImGuiFileDialog::Instance()->Close();
-		}
-		else
-		{ // if the user cancelled the file dialog (i.e., closed without a selection)
-			// reset any error state and ensure the dialog is not reopened automatically
-			should_reopen_file_dialog = false;
-			show_count_error          = false;
-			show_mapping_error        = false;
-			error_popup_message.clear();
-			ImGuiFileDialog::Instance()->Close(); // close the file dialog instance
-		}
-	}
-
-	// local constant flag indicating if any error popup should be shown this frame
-	const bool is_error_modal_open = show_count_error || show_mapping_error;
-
-	// while an error is active, ensure the error popup is kept open as a modal
-	if (is_error_modal_open)
-		ImGui::OpenPopup("Skybox Import Error");
-
-	// set the size and position of the error popup
-	ImGui::SetNextWindowSize(ImVec2(ERROR_POPUP_WIDTH, ERROR_POPUP_HEIGHT), ImGuiCond_Appearing);
-	ImGui::SetNextWindowPos(
-		ImVec2(io.DisplaySize.x * 0.5f - ERROR_POPUP_WIDTH * 0.5f, io.DisplaySize.y * 0.5f - ERROR_POPUP_HEIGHT * 0.5f),
-		ImGuiCond_Appearing);
-
-	// error modal popup definition
-	if (ImGui::BeginPopupModal("Skybox Import Error", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-	{ // if the error popup is open, ensure it is focused and displays the error message
-		ImGui::SetWindowFocus();
-		ImGui::TextWrapped("%s", error_popup_message.c_str());
-
-		// a bit of vertical spacing before the OK button
-		ImGui::Dummy(ImVec2(0.0f, 10.0f));
-
-		// center the OK button horizontally within the popup
-		ImVec2 button_size{ BUTTON_WIDTH, 0.0f };
-		float  avail_width = ImGui::GetContentRegionAvail().x;
-		float  offset_x    = (avail_width - button_size.x) * 0.5f;
-		if (offset_x > 0.0f)
-			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset_x);
-
-		if (ImGui::Button("OK", ImVec2(BUTTON_WIDTH, 0.0f)))
-		{ // if the OK button is clicked, clear error state and close the popup
-			show_count_error   = false;
-			show_mapping_error = false;
-			error_popup_message.clear();
-			ImGui::CloseCurrentPopup();
-
-			// only reopen the file dialog if indicated (i.e., after a failed validation)
-			if (should_reopen_file_dialog)
-			{
-				// file dialog configuration (same as used when first opened)
-				IGFD::FileDialogConfig fileDialogConfig;
-				fileDialogConfig.path              = Core::get_instance()->get_asset_path("skyboxes");
-				fileDialogConfig.countSelectionMax = 6;
-				fileDialogConfig.flags             = ImGuiFileDialogFlags_Modal;
-
-				ImGuiFileDialog::Instance()
-					->OpenDialog("ChooseSkyboxDlgKey", "Choose Skybox Image Files", ".jpg,.jpeg,.png,.hdr", fileDialogConfig);
-				should_reopen_file_dialog = false; // reset the flag
-			}
-		}
-		ImGui::EndPopup(); // end the error popup definition
-	}
 }
 
 

@@ -294,7 +294,7 @@ std::optional<Light_Descriptor> Node_Factory::load_light_descriptor(const std::f
 glm::vec3 Node_Factory::get_shape_scale(const Shape_Descriptor& descriptor, GLfloat units_per_metre)
 {
 	if (!descriptor.size)
-		return glm::vec3{ 1.0f }; // the built-in shape as it is, as the Creation window of the App made it
+		return glm::vec3{ 1.0f }; // the built-in shape as it is (2 units across)
 
 	glm::vec3 scale = *descriptor.size * units_per_metre / PRIMITIVE_SIZE;
 	// a plane has no height: its vertical scale stays 1 (it does not change the shape)

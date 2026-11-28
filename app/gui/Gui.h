@@ -34,7 +34,6 @@ class Light;
 class Directional_Light;
 class Point_Light;
 class Spotlight;
-class Random;
 class Material;
 
 // Forward declaration of enum class to avoid cyclic includes
@@ -87,13 +86,6 @@ private:
 
 	// Private Attributes
 	// ------------------
-	std::unique_ptr<Random> randomizer; // random generator to get random colors, positions, etc.
-
-	// attributes for the new objects to be created
-	glm::vec4 new_albedo;
-	glm::vec3 new_position, new_rotation, new_direction, new_scale;
-	float     new_inner_cutoff, new_outer_cutoff;
-
 	// the ASSETS window (the folders and assets of the assets directory), and the node that was selected in the scene
 	// in the last frame, to know when the user selects something of the scene instead of an asset
 	Assets_Window assets_window;
@@ -102,7 +94,6 @@ private:
 	bool          show_scene_graph_window{ true };
 	bool          show_assets_window{ true };
 	bool          show_properties_window{ true };
-	bool          show_creation_window{ true };
 	bool          show_debug_window{ true };
 	std::uint32_t last_scene_selection_id{ 0 };
 
@@ -113,21 +104,21 @@ private:
 	// last selected id used to refresh the auto-open ids set (allows manual collapsing)
 	std::uint32_t last_auto_open_selected_id{ 0 };
 
-	// the side bars of the layout: the left bar holds the Scene Graph and the Assets windows, and the right bar the Properties,
-	// the Creation, and the Debug windows. Each bar spans the height below the menu bar, its width is a fraction of the width of
+	// the side bars of the layout: the left bar holds the Scene Graph and the Assets windows, and the right bar the Properties
+	// and the Debug windows. Each bar spans the height below the menu bar, its width is a fraction of the width of
 	// the display, and each window of a bar takes a share of its height (a hidden window leaves its share to the others, and a
 	// bar without a window shown is not drawn). The splitters of the bars change these values (set by init_gui_layout_attributes)
 	float                left_bar_relative_width{ 0.0f }, right_bar_relative_width{ 0.0f };
 	std::array<float, 2> left_bar_shares{};  // Scene Graph, Assets
-	std::array<float, 3> right_bar_shares{}; // Properties, Creation, Debug
+	std::array<float, 2> right_bar_shares{}; // Properties, Debug
 	// the area between the side bars, below the menu bar, where the scene is drawn, in the coordinates of the GUI (set by
 	// configure_gui_layout every frame; the assets dragged from the Assets window are dropped there)
 	ImVec2 scene_area_position, scene_area_size;
 	// the splitters of the current frame (set by configure_gui_layout, drawn by draw_layout_splitters)
 	std::vector<Layout_Splitter> layout_splitters;
 	// positions and sizes of the windows in the display (set by configure_gui_layout every frame)
-	ImVec2 scene_graph_window_position, properties_window_position, creation_window_position, debug_window_position;
-	ImVec2 scene_graph_window_size, properties_window_size, creation_window_size, debug_window_size;
+	ImVec2 scene_graph_window_position, properties_window_position, debug_window_position;
+	ImVec2 scene_graph_window_size, properties_window_size, debug_window_size;
 	ImVec2 assets_window_position, assets_window_size;
 	// state of the Material Editor window
 	bool                                material_editor_open{ false };            // whether the window is shown
@@ -143,7 +134,7 @@ private:
 	// folder where the New Material popup saves the material (asked from the Assets window), or none for the Material Editor
 	std::optional<std::filesystem::path> new_material_folder;
 	// flags for the windows to prevent focus on the first frame (indicating that the window just appeared)
-	bool scene_graph_window_just_appeared, properties_window_just_appeared, creation_window_just_appeared, debug_window_just_appeared;
+	bool scene_graph_window_just_appeared, properties_window_just_appeared, debug_window_just_appeared;
 
 	// style attributes for the GUI
 	ImFont* medium_font; // medium font for the GUI (default font)
@@ -157,24 +148,19 @@ private:
 	static constexpr float INPUT_FIELD_WIDTH{ 70.0f }, INPUT_FIELD_HEIGHT{ 20.0f };
 	static constexpr float BUTTON_WIDTH{ 55.0f }, BUTTON_HEIGHT{ 22.5f };
 	static constexpr float POPUP_BUTTON_WIDTH{ 120.0f }, POPUP_BUTTON_HEIGHT{ 20.0f };
-	static constexpr float POPUP_WIDTH{ 400.0f }, POPUP_HEIGHT{ 300.0f };
+	static constexpr float POPUP_WIDTH{ 400.0f };
 	static constexpr float FILE_DIALOG_POPUP_WIDTH{ 1000.0f }, FILE_DIALOG_POPUP_HEIGHT{ 600.0f };
-	static constexpr float ERROR_POPUP_WIDTH{ 400.0f }, ERROR_POPUP_HEIGHT{ 150.0f };
 	static constexpr float MATERIAL_EDITOR_WIDTH{ 460.0f }, MATERIAL_EDITOR_HEIGHT{ 560.0f };
 	// default values for ImGui controls
 	static constexpr float MIN_POSITION_VALUE{ -100.0f }, MAX_POSITION_VALUE{ 100.0f };
 	static constexpr float MIN_ROTATION_VALUE{ -360.0f }, MAX_ROTATION_VALUE{ 360.0f };
-	static constexpr float MIN_DIRECTION_VALUE{ -1.0f }, MAX_DIRECTION_VALUE{ 1.0f };
 	static constexpr float MIN_SCALE_VALUE{ 0.001f }, MAX_SCALE_VALUE{ 100.0f };
 	static constexpr float MIN_CUTOFF_VALUE{ 0.0f }, MAX_CUTOFF_VALUE{ 45.0f };
 	// speeds of the drag fields: the change for each pixel that the mouse moves (Shift makes a drag 10 times faster and Alt 100 times
 	// slower)
-	static constexpr float POSITION_SPEED{ 0.01f }, ROTATION_SPEED{ 0.5f }, DIRECTION_SPEED{ 0.005f }, SCALE_SPEED{ 0.002f },
-		CUTOFF_ANGLES_SPEED{ 0.1f };
-	static constexpr float POSITION_RESET_VALUE{ 0.0f }, ROTATION_RESET_VALUE{ 0.0f }, DIRECTION_RESET_VALUE{ 0.0f },
-		SCALE_RESET_VALUE{ 1.0f }, INNER_CUTOFF_RESET_VALUE{ 12.5f }, OUTER_CUTOFF_RESET_VALUE{ 32.5f };
-	// default values for distances from the origin
-	static constexpr float MIN_DISTANCE_TO_ORIGIN{ 4.0f }, MAX_DISTANCE_TO_ORIGIN{ 15.0f };
+	static constexpr float POSITION_SPEED{ 0.01f }, ROTATION_SPEED{ 0.5f }, SCALE_SPEED{ 0.002f }, CUTOFF_ANGLES_SPEED{ 0.1f };
+	static constexpr float POSITION_RESET_VALUE{ 0.0f }, ROTATION_RESET_VALUE{ 0.0f }, SCALE_RESET_VALUE{ 1.0f },
+		INNER_CUTOFF_RESET_VALUE{ 12.5f }, OUTER_CUTOFF_RESET_VALUE{ 32.5f };
 
 	// the size of the gaps around the windows of the side bars, where the splitters are, and the limits of the splitters
 	static constexpr float LAYOUT_GAP{ 10.0f };
@@ -214,8 +200,6 @@ private:
 	void draw_scene_graph_window();
 	// Draws the Properties Window with controls for the objects in the scene
 	void draw_properties_window();
-	// Draws the Creation Window with buttons to add new objects to the scene
-	void draw_creation_window();
 	// Draws the Debug Window with debug information and scene and GUI controls
 	void draw_debug_window();
 	// Draws the Material Editor Window (if it is open), which creates, edits, saves, and reloads the materials of the
@@ -245,22 +229,6 @@ private:
 	// Draws controls for a model
 	void draw_model_controls(Node* model);
 
-	// Adds a light made by the Node_Factory and its gizmo to the scene
-	void add_light(const std::shared_ptr<Light>& light);
-	// Draws a pop-up modal window to create a new directional light
-	void draw_create_directional_light_popup();
-	// Draws a pop-up modal window to create a new point light
-	void draw_create_point_light_popup();
-	// Draws a pop-up modal window to create a new spotlight
-	void draw_create_spotlight_popup();
-	// Draws a pop-up modal window to create a new plane shape
-	void draw_create_plane_shape_popup();
-	// Draws a pop-up modal window to create a new cube shape
-	void draw_create_cube_shape_popup();
-	// Draws a pop-up modal window to import a model from a file
-	void draw_import_model_popup();
-	// Draws a pop-up modal window to import a skybox from a folder (6 textures)
-	void draw_import_skybox_popup();
 	// Draws a pop-up modal window to create a new material with a shader of the shader library
 	void draw_create_material_popup();
 	// Draws the file dialog that loads an image file as the texture of a texture slot of a material
