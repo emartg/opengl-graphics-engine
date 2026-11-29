@@ -128,6 +128,26 @@ The engine locates two directories at runtime, so the executable can be launched
 
 Resources and assets are not copied into the build tree, so development builds use the source tree directly: changes to shaders, materials, or other files take effect the next time the application runs, without rebuilding (a material saved from the Material Editor is written to the `assets/materials` directory of the source tree). The resolved directories are printed at startup (`Using the resources directory: ...` and `Using the assets directory: ...`).
 
+**A development build changes the files of your source tree.** What the App creates, imports, duplicates, renames, moves, or deletes in its ASSETS window, and what its Material Editor saves, is written to the `assets` directory that it uses, which in a development build is the one of the source tree: the changes then show in `git status`, and a later `git add -A` includes them. To try these things safely, give the App a copy of the assets with `--assets-dir` (see [Command-Line Options and Tests](#command-line-options-and-tests)). An App started without the option, from a terminal or an IDE, uses the originals; the ASSETS window shows the directory that it works on, and the App prints it at startup.
+
+On Windows (PowerShell), from the repository folder, with the executable of your preset:
+
+```powershell
+Remove-Item -Recurse -Force "$env:TEMP\engine_assets_copy" -ErrorAction SilentlyContinue
+Copy-Item -Recurse assets "$env:TEMP\engine_assets_copy"
+out\build\ninja-msvc-debug\bin\App.exe --assets-dir "$env:TEMP\engine_assets_copy"
+```
+
+On Linux:
+
+```bash
+rm -rf /tmp/engine_assets_copy
+cp -r assets /tmp/engine_assets_copy
+./out/build/ninja-gcc-debug/bin/App --assets-dir /tmp/engine_assets_copy
+```
+
+The first command of each block removes an earlier copy: copying onto a folder that exists would put the new copy inside it.
+
 Build directories created before this behavior may still contain an old `bin/resources` copy, which takes precedence. Delete it (or the whole build directory) so the source tree is used.
 
 ## Building with Visual Studio
@@ -347,7 +367,7 @@ The App accepts the following command-line options:
 
 - `--scene NAME` (or `--scene=NAME`): load the scene with the given name (`example` by default). The scenes are registered in `app/scenes/Scenes.cpp`: the example scene, and test scenes for reflective and refractive materials and for performance (stress tests).
 - `--objects N` (or `--objects=N`): number of objects of the scenes that allow choosing it (the stress test scenes, e.g., `--scene geometric-stress-1 --objects 5000`).
-- `--assets-dir PATH` (or `--assets-dir=PATH`): use the assets in `PATH` instead of the assets directory that the engine finds. It must be an existing directory (otherwise the App fails before starting). It is useful to try the ASSETS window, which changes files, on a copy of the assets.
+- `--assets-dir PATH` (or `--assets-dir=PATH`): use the assets in `PATH` instead of the assets directory that the engine finds. It must be an existing directory (otherwise the App fails before starting). It is useful to try the ASSETS window and the Material Editor, which change files, on a copy of the assets: without the option, a development build changes the files of the source tree (see [Resources and Assets Location](#resources-and-assets-location)).
 - `--list-scenes`: print the available scenes, with their descriptions, and exit.
 - `--frames N` (or `--frames=N`): render `N` frames and exit. The main loop does not wait for user input in this mode, so it can run unattended.
 - `-h`, `--help`: print the usage and exit.
