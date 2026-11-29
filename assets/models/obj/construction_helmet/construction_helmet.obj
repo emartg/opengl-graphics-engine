@@ -1,6 +1,6 @@
 # This file uses centimeters as units for non-parametric coordinates.
 
-mtllib Construction_Helmet.mtl
+mtllib construction_helmet.mtl
 g default
 v 7.809478 3.489234 -1.701875
 v 7.779004 3.603760 0.367410

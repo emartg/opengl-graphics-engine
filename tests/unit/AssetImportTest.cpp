@@ -121,6 +121,32 @@ TEST_F(AssetImportTest, PlansTheTeapotOfTheEngineWithoutWarnings)
 	EXPECT_TRUE(plan->warnings.empty()) << plan->warnings.front();
 }
 
+TEST_F(AssetImportTest, TheObjModelsOfTheEngineNameTheirMaterialLibrariesAsTheFilesAreNamed)
+{
+	// compared by name, letter case included, so that it also fails where the file system ignores the case (on Linux the model
+	// would load without its materials)
+	std::size_t libraries{ 0 };
+	for (const auto& entry : fs::recursive_directory_iterator{ fs::path{ ENGINE_UNIT_TESTS_ASSETS_DIR } / "models" })
+	{
+		if (entry.path().extension() != ".obj")
+			continue;
+		std::ifstream obj{ entry.path() };
+		for (std::string line; std::getline(obj, line);)
+		{
+			if (!line.starts_with("mtllib "))
+				continue;
+			std::string name = line.substr(7);
+			while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+			bool found{ false };
+			for (const auto& file : fs::directory_iterator{ entry.path().parent_path() })
+				found = found || file.path().filename().string() == name;
+			EXPECT_TRUE(found) << entry.path().filename().string() << " names " << name;
+			++libraries;
+		}
+	}
+	EXPECT_GE(libraries, 2u);
+}
+
 TEST_F(AssetImportTest, PlansAGltfModelWithItsBufferAndImages)
 {
 	const fs::path cone = fs::path{ ENGINE_UNIT_TESTS_ASSETS_DIR } / "models" / "gltf" / "traffic_cone" / "traffic_cone.gltf";

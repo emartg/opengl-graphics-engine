@@ -1,6 +1,6 @@
 # This file uses centimeters as units for non-parametric coordinates.
 
-mtllib Teapot.mtl
+mtllib teapot.mtl
 g default
 v -1.772618 9.028169 2.310120
 v -1.455921 9.028169 2.521730
