@@ -160,7 +160,7 @@ private:
 	// slower)
 	static constexpr float POSITION_SPEED{ 0.01f }, ROTATION_SPEED{ 0.5f }, SCALE_SPEED{ 0.002f }, CUTOFF_ANGLES_SPEED{ 0.1f };
 	static constexpr float POSITION_RESET_VALUE{ 0.0f }, ROTATION_RESET_VALUE{ 0.0f }, SCALE_RESET_VALUE{ 1.0f },
-		INNER_CUTOFF_RESET_VALUE{ 12.5f }, OUTER_CUTOFF_RESET_VALUE{ 32.5f };
+		INNER_CUTOFF_RESET_VALUE{ 12.5f }, OUTER_CUTOFF_RESET_VALUE{ 15.0f };
 
 	// the size of the gaps around the windows of the side bars, where the splitters are, and the limits of the splitters
 	static constexpr float LAYOUT_GAP{ 10.0f };

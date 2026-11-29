@@ -84,6 +84,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The Reset button of the outer cut-off angle of a spotlight, in the Properties window of the App, sets 15 degrees, the outer angle of a new spotlight (it set 32.5).
 - The two sample OBJ models (the teapot and the construction helmet) load with their materials and textures on Linux: their `mtllib` lines named the `.mtl` files with other upper and lower case letters than the files have.
 - Labels of the App's Properties window: the position controls say "Position" (they said "position"), the direction of a directional light or a spotlight in the Properties window is labeled "Direction (Rotation)" (it was "Rotation", which did not tell that it is the direction), and the cut-off angles of a spotlight are titled "Cut-Off Angles (in degrees)".
 - The language badge of the README said C++20; the Engine is built with C++23 (`CMAKE_CXX_STANDARD` and `cxx_std_23` of its targets).
