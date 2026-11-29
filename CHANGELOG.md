@@ -53,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The build instructions warn that a development build writes into the `assets` directory of the source tree what the App creates, imports, changes, or deletes, and show how to run it on a copy with `--assets-dir`, on Windows and on Linux.
 - The status of the ASSETS window says what a dropped model, shape, or light was placed on (the node under the cursor, by its name, or the ground plane), and, for a point light or a spotlight, what it was placed above, with the point of the drop (it said only a point, and "above it").
 - The vertex data of the cube and the plane (`CUBE.h` and `PLANE.h`) moved from the App to `core/model`, so that the engine builds the shapes of its assets.
 - The dynamic environment maps (the reflections and refractions captured from each object) use the clip planes of the scene's camera instead of fixed planes from 0.1 to 10, which left out of a reflection everything farther than 10 units from the object, whatever the scale of the scene. `Camera::Reset()` now keeps the movement speed, as it keeps the clip planes, since both fit the scale of the scene.
