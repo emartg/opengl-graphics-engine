@@ -103,6 +103,12 @@ public:
 	// are printed, and the materials that failed, e.g., because their shader or a texture does not exist, are not added)
 	bool load_directory(const std::filesystem::path& dir, const Shader_Library& shader_library);
 
+	// Loads the materials of descriptor files that are anywhere else (e.g., the materials that a user saved in other folders of
+	// the assets), and returns how many were added. A file that a material of the library was loaded from is skipped, and so is
+	// one that cannot be loaded or whose material has the name of one of the library, with a warning: these files are the user's,
+	// so they do not stop the engine
+	std::size_t load_other_files(const std::vector<std::filesystem::path>& files, const Shader_Library& shader_library);
+
 	// Adds a material created by the engine or an application (e.g., the material of an imported model). If its name
 	// is already in the library, the material is renamed with a numeric suffix (e.g., "Teapot (2)"), so that the
 	// names stay unique. Returns the material

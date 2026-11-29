@@ -329,6 +329,35 @@ std::filesystem::path Material_Library::make_new_descriptor_path(const std::stri
 	return path;
 }
 
+std::size_t Material_Library::load_other_files(const std::vector<std::filesystem::path>& files, const Shader_Library& shader_library)
+{
+	std::size_t loaded_count{ 0 };
+	for (const auto& file : files)
+	{
+		const bool is_loaded = std::any_of(materials.begin(), materials.end(), [&file](const auto& material) {
+			std::error_code code;
+			return !material->get_file_path().empty() && std::filesystem::equivalent(material->get_file_path(), file, code);
+		});
+		if (is_loaded)
+			continue;
+
+		std::string error;
+		auto        material = load_file(file, shader_library, error);
+		if (!material)
+			std::cerr << "[WARNING::MATERIAL_LIBRARY::load_other_files] The material descriptor " << file.string()
+					  << " was not loaded: " << error << std::endl;
+		else if (get(material->get_name()))
+			std::cerr << "[WARNING::MATERIAL_LIBRARY::load_other_files] A material named '" << material->get_name()
+					  << "' already exists, so the descriptor " << file.string() << " is not loaded" << std::endl;
+		else
+		{
+			materials.push_back(std::move(material));
+			++loaded_count;
+		}
+	}
+	return loaded_count;
+}
+
 std::shared_ptr<Material>
 Material_Library::load_file(const std::filesystem::path& file, const Shader_Library& shader_library, std::string& error)
 {

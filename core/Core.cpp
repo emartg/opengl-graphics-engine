@@ -8,6 +8,7 @@
  */
 
 #include "Core.h"
+#include "asset/Asset_Registry.h"
 
 #include <iostream>
 #include <memory>
@@ -162,6 +163,19 @@ bool Core::load_materials()
 		std::cerr << "[ERROR::CORE::load_materials] The material library has no material named '" << Material_Library::DEFAULT_MATERIAL
 				  << "'" << std::endl;
 		return false;
+	}
+
+	// the materials of the other folders of the assets, where a user can create, move, or copy them (after the ones of the
+	// materials directory, whose names come first)
+	Asset_Registry registry;
+	if (registry.scan(assets_dir))
+	{
+		std::vector<std::filesystem::path> files;
+		for (const Asset* asset : registry.get_assets_of_type(Asset_Type::MATERIAL))
+			if (asset->path.parent_path() != "materials")
+				files.push_back(assets_dir / asset->path);
+		if (const std::size_t count = material_library->load_other_files(files, *shader_library); count > 0)
+			std::cout << "[INFO::CORE::load_materials] Loaded " << count << " material(s) from other folders of the assets" << std::endl;
 	}
 	return true;
 }
