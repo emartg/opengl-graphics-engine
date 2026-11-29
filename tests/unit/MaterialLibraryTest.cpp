@@ -445,6 +445,26 @@ TEST(MaterialLibraryTest, DoesNotReloadAMaterialWithoutAFile)
 	EXPECT_EQ(material->get_parameters().size(), 1u); // unchanged
 }
 
+TEST(MaterialLibraryTest, SkipsTheOtherFilesThatCannotBeLoaded)
+{
+	const fs::path dir = fs::temp_directory_path() / "engine_unit_tests_MaterialSkipsTheOtherFiles";
+	fs::remove_all(dir);
+	fs::create_directories(dir);
+	std::ofstream{ dir / "broken.material.json" } << "not json";
+	std::ofstream{ dir / "unknown.material.json" } << R"({ "name": "Unknown", "shader": "No Such Shader" })";
+	Material_Library library;
+	Shader_Library   shader_library;
+
+	const std::size_t count = library.load_other_files(
+		{ dir / "broken.material.json", dir / "unknown.material.json", dir / "missing.material.json" },
+		shader_library);
+
+	EXPECT_EQ(count, 0u);
+	EXPECT_TRUE(library.get_materials().empty());
+	std::error_code remove_error;
+	fs::remove_all(dir, remove_error);
+}
+
 // Engine Materials
 // ----------------
 TEST(MaterialLibraryTest, TheEngineMaterialDescriptorsAreValidAndUseExistingShaders)
