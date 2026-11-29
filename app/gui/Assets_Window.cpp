@@ -702,7 +702,15 @@ void Assets_Window::draw_scene_drop_target(const ImVec2& position, const ImVec2&
 					if (const auto node = Core::get_instance()->get_node_manager()->get_node_by_id(drop.node_id))
 						draw_node_highlight(*node);
 				if (ImGui::AcceptDragDropPayload(ITEMS_PAYLOAD) != nullptr)
+				{
+					// what the drop is on is found now, while the scene is as the user saw it
+					if (drop.type == Asset_Type::MODEL || drop.type == Asset_Type::SHAPE || drop.type == Asset_Type::LIGHT)
+						drop.surface = describe_drop_surface(
+							io.MousePos.x * io.DisplayFramebufferScale.x,
+							io.MousePos.y * io.DisplayFramebufferScale.y,
+							drop);
 					pending_scene_drop = drop; // placed at the start of the next frame
+				}
 			}
 			else
 				refuse_scene_drop(error);
@@ -757,7 +765,7 @@ void Assets_Window::place_dropped_asset()
 			model->set_position(drop.point);
 
 		core->get_node_manager()->add_node(model);
-		finish_placing(model, drop.point);
+		finish_placing(model, drop);
 		return;
 	}
 
@@ -825,7 +833,7 @@ void Assets_Window::place_shape_or_light(const Scene_Drop& drop, const fs::path&
 		const auto shape = Node_Factory::create_shape(*descriptor, drop.point, units_per_metre);
 		shape->set_position(shape->get_position() + get_offset_to_rest_on(shape->get_world_bounding_box(), drop.point));
 		core->get_node_manager()->add_node(shape);
-		finish_placing(shape, drop.point);
+		finish_placing(shape, drop);
 		return;
 	}
 
@@ -847,20 +855,21 @@ void Assets_Window::place_shape_or_light(const Scene_Drop& drop, const fs::path&
 	if (gizmo)
 		core->get_node_manager()->add_node(gizmo); // the gizmo is registered for picking, before its light
 	core->get_node_manager()->add_node(light);
-	finish_placing(light, drop.point, height);
+	finish_placing(light, drop, height);
 }
 
-void Assets_Window::finish_placing(const std::shared_ptr<Node>& node, const glm::vec3& point, float height)
+void Assets_Window::finish_placing(const std::shared_ptr<Node>& node, const Scene_Drop& drop, float height)
 {
 	// what a drop creates becomes the selection (which unselects the assets)
 	Core::get_instance()->get_selection_manager()->set_selected_node_id(node->get_id());
 	selection.clear();
 	std::ostringstream text;
-	text << std::fixed << std::setprecision(2) << "Placed \"" << node->get_name() << "\" at (" << point.x << ", " << point.y << ", "
-		 << point.z << ")";
+	text << std::fixed << std::setprecision(2) << "Placed \"" << node->get_name() << "\" ";
 	if (height > 0.0f)
-		text << ", " << height << " units above it";
-	text << ".";
+		text << height << " units above " << drop.surface << ", over";
+	else
+		text << "on " << drop.surface << ", at";
+	text << " the point (" << drop.point.x << ", " << drop.point.y << ", " << drop.point.z << ").";
 	set_status(text.str(), false);
 }
 
@@ -1169,7 +1178,8 @@ std::string Assets_Window::get_scene_drop_error(double framebuffer_x, double fra
 				const std::optional<float> distance = ray ? ray->intersect_horizontal_plane(0.0f) : std::nullopt;
 				if (!distance || !camera || *distance > camera->get_far_plane())
 					return "There is no surface under the cursor, and the ground plane (y = 0) is not in view there";
-				drop.point = ray->at(*distance);
+				drop.point        = ray->at(*distance);
+				drop.is_on_ground = true;
 			}
 			action = "Place \"" + name + "\" here";
 			return {};
@@ -1192,6 +1202,28 @@ std::string Assets_Window::get_scene_drop_error(double framebuffer_x, double fra
 		}
 		default: return Asset_Registry::to_string(asset->type) + " assets cannot be dropped onto the scene";
 	}
+}
+
+std::string Assets_Window::describe_drop_surface(double framebuffer_x, double framebuffer_y, const Scene_Drop& drop)
+{
+	if (drop.is_on_ground)
+		return "the ground plane (y = 0)";
+
+	const auto                  core = Core::get_instance();
+	const std::shared_ptr<Node> node = core->find_node_at(framebuffer_x, framebuffer_y);
+	if (node && node->get_albedo().a >= 1.0f) // a transparent node can be in front of the surface that the point is on
+	{
+		const Bounding_Box box{ node->get_world_bounding_box() };
+		if (box.is_valid())
+		{ // the point is read from the depth of the surface, so a small margin allows for its precision
+			const glm::vec3 margin{ 0.02f * glm::length(box.get_max() - box.get_min()) +
+									0.01f * core->get_scene_manager()->get_units_per_metre() };
+			if (glm::all(glm::greaterThanEqual(drop.point, box.get_min() - margin)) &&
+				glm::all(glm::lessThanEqual(drop.point, box.get_max() + margin)))
+				return "\"" + node->get_name() + "\"";
+		}
+	}
+	return "the surface under the cursor";
 }
 
 void Assets_Window::refuse_scene_drop(const std::string& reason)

@@ -115,6 +115,8 @@ private:
 		Asset_Type    type{ Asset_Type::MODEL }; // a model, a shape, a light, a skybox, or a material
 		glm::vec3     point{ 0.0f };             // where a model, a shape, or a light is placed, in world units
 		std::uint32_t node_id{ 0 };              // the model that a material is given to
+		bool          is_on_ground{ false };     // whether the point is on the ground plane, with no surface under the cursor
+		std::string   surface;                   // what the point is on, as the status names it
 	};
 
 	// A row of the list of the window: a folder or an asset
@@ -237,9 +239,14 @@ private:
 
 	// Places the shape or the light of a drop, built from its descriptor, and selects it
 	void place_shape_or_light(const Scene_Drop& drop, const std::filesystem::path& file);
-	// Selects a node that a drop added to the scene, and writes in the status the point where it was dropped (and how far above it
-	// the node was placed, if it was)
-	void finish_placing(const std::shared_ptr<Node>& node, const glm::vec3& point, float height = 0.0f);
+	// Selects a node that a drop added to the scene, and writes in the status what it was placed on (or how far above what), and
+	// the point of the drop
+	void finish_placing(const std::shared_ptr<Node>& node, const Scene_Drop& drop, float height = 0.0f);
+
+	// Returns what the point of a drop is on, at a point of the framebuffer: the ground plane, the name of the node that is there
+	// (found by picking), or else "the surface under the cursor" (the node that is picked can be a transparent one in front of the
+	// surface, which writes no depth, so it is named only if the point is within its bounding box)
+	static std::string describe_drop_surface(double framebuffer_x, double framebuffer_y, const Scene_Drop& drop);
 
 	// Returns why a material cannot be given to a node (none, a light's gizmo, a group, the camera...), or an empty text if it can
 	static std::string get_material_target_error(const Node* node);
