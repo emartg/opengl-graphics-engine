@@ -175,6 +175,8 @@ private:
 	void draw_path_bar();
 	void draw_toolbar();
 	void draw_status() const;
+	// Draws the folder on disk whose assets the window shows, so that a copy can be told from the engine's own assets
+	void draw_assets_directory() const;
 
 	// Draws the list of the folders and assets of the current folder (or the assets that match the search)
 	void draw_list();

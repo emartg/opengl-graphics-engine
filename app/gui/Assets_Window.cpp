@@ -170,6 +170,7 @@ void Assets_Window::draw(const ImVec2& position, const ImVec2& size, ImFont* bol
 		has_pending_move = false;
 		move_items(dragged_paths, pending_move_folder);
 	}
+	draw_assets_directory();
 	draw_toolbar();
 	draw_status();
 
@@ -363,6 +364,15 @@ void Assets_Window::draw_toolbar()
 	ImGui::InputTextWithHint("##AssetSearch", "Search assets by name", search_buffer.data(), search_buffer.size());
 }
 
+
+void Assets_Window::draw_assets_directory() const
+{
+	const std::string directory = fs::path{ registry.get_root() }.lexically_normal().make_preferred().string();
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	ImGui::TextWrapped("Folder: %s", directory.c_str());
+	ImGui::PopStyleColor();
+	ImGui::SetItemTooltip("What is created, imported, moved, or deleted here changes the files of this folder");
+}
 
 void Assets_Window::draw_status() const
 {
