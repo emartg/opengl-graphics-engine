@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "core/asset/Asset_Icons.h"
 #include "core/asset/Asset_Registry.h"
 #include "core/asset/Asset_Selection.h"
 
@@ -27,6 +28,7 @@
 
 class Material;
 class Node;
+class Texture;
 
 class Assets_Window
 {
@@ -88,6 +90,13 @@ private:
 	// -----------------
 	// how far above the point where it is dropped a point light or a spotlight is placed, in metres (so that it lights what is there)
 	static constexpr float DROPPED_LIGHT_HEIGHT_METRES{ 2.0f };
+	// sizes of the icons of the grid, in the units of the GUI
+	static constexpr float MIN_ICON_SIZE{ 32.0f };
+	static constexpr float MAX_ICON_SIZE{ 128.0f };
+	static constexpr float DEFAULT_ICON_SIZE{ 56.0f };
+	// the narrowest cell of the grid (so that the names under small icons can still be read), and the lines of a name in a cell
+	static constexpr float       MIN_CELL_WIDTH{ 80.0f };
+	static constexpr std::size_t CELL_NAME_LINES{ 2 };
 
 	// Private Types
 	// -------------
@@ -119,13 +128,22 @@ private:
 		std::string   surface;                   // what the point is on, as the status names it
 	};
 
-	// A row of the list of the window: a folder or an asset
+	// How the window shows the folders and assets: icons with their names under them, or one line for each
+	enum class View
+	{
+		GRID,
+		LIST
+	};
+
+	// A folder or an asset that the window shows: a cell of the grid, or a row of the list
 	struct Row
 	{
 		std::string path;      // relative to the assets directory
-		std::string name;      // what the row shows
+		std::string name;      // what the list shows (the path, when the search shows the assets of every folder)
 		std::string type;      // "Folder" or the name of the type of the asset
 		bool        is_folder; // whether the row is a folder
+		Asset_Icon  icon;      // the icon of the folder or of the asset
+		std::string label;     // what the cell of the grid shows under the icon
 	};
 
 	// Private Attributes
@@ -152,6 +170,13 @@ private:
 	std::map<std::string, std::uintmax_t>            size_cache;      // sizes of the files, so that they are not asked every frame
 	std::string                                      properties_path; // item whose attributes are in properties_rows
 	std::vector<std::pair<std::string, std::string>> properties_rows; // attributes of that item (name and value)
+	View                                             view{ View::GRID };
+	float                                            icon_size{ DEFAULT_ICON_SIZE }; // size of the icons of the grid
+	// the images of the icons, loaded when they are first drawn: they hold OpenGL textures, and are released with the GUI, while
+	// the OpenGL context exists
+	std::map<Asset_Icon, std::shared_ptr<Texture>> icon_textures;
+	// the kind of each light asset, read from its descriptor for its icon (empty if it cannot be read), kept until the files change
+	std::map<std::string, std::optional<Light_Type>> light_type_cache;
 
 	// asset dropped onto the scene, which place_dropped_asset places in the next frame
 	std::optional<Scene_Drop> pending_scene_drop;
@@ -178,8 +203,26 @@ private:
 	// Draws the folder on disk whose assets the window shows, so that a copy can be told from the engine's own assets
 	void draw_assets_directory() const;
 
-	// Draws the list of the folders and assets of the current folder (or the assets that match the search)
-	void draw_list();
+	// Draws the choice between the grid and the list, and the size of the icons of the grid
+	void draw_view_controls();
+
+	// Draws the folders and assets of the current folder (or the assets that match the search), as a grid or as a list
+	void draw_items();
+	void draw_grid_view(const std::vector<Row>& rows, const std::vector<std::string>& ordered_paths);
+	void draw_list_view(const std::vector<Row>& rows, const std::vector<std::string>& ordered_paths);
+
+	// What a folder or an asset does in both views, right after its selectable item (the last item drawn) is drawn: the clicks
+	// (is_clicked), the dragging, the drops onto it, and the menu of the right click
+	void handle_item(const Row& row, const std::vector<std::string>& ordered_paths, bool is_clicked);
+
+	// Draws an icon in a square of a draw list, loading its image the first time (nothing is drawn if it cannot be loaded)
+	void draw_icon(ImDrawList* draw_list, Asset_Icon icon, const ImVec2& position, float size);
+
+	// Returns the icon of an asset (the one of a light depends on its kind, which its descriptor says)
+	Asset_Icon get_asset_icon(const Asset& asset);
+
+	// Forgets what was read from the files (the sizes, the attributes of the Properties window, and the kinds of the lights)
+	void clear_file_caches();
 
 	// Draws the dialogs (new folder, rename, and delete)
 	void draw_dialogs();

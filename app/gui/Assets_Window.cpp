@@ -21,6 +21,7 @@
 #include "core/material/Material_Library.h"
 #include "core/shader/Shader_Library.h"
 #include "core/model/Assimp_Model.h"
+#include "core/texture/Texture.h"
 #include "core/utils/string/String_Utils.h"
 
 #include <algorithm>
@@ -81,6 +82,14 @@ namespace
 	{
 		const std::size_t separator = path.rfind('/');
 		return separator == std::string::npos ? path : path.substr(separator + 1);
+	}
+
+	// Returns the name that a cell of the grid shows for an asset: the name of its file, without the long suffix of a
+	// descriptor (the icon shows the type), but with the extension of any other file, which tells its format
+	std::string grid_label_of(const Asset& asset)
+	{
+		const std::string file_name{ name_of(asset.path.generic_string()) };
+		return file_name.ends_with(".json") ? asset.name : file_name;
 	}
 
 	// Returns true if a path is an item or is inside it
@@ -177,7 +186,7 @@ void Assets_Window::draw(const ImVec2& position, const ImVec2& size, ImFont* bol
 	// the content of the current folder (the path bar above it is a target of the dragged items too)
 	drop_target_found = false; // the targets of the path bar do not count for the empty space of the list
 	ImGui::BeginChild("AssetList", ImVec2{ 0.0f, 0.0f }, true);
-	draw_list();
+	draw_items();
 	ImGui::EndChild();
 	refuse_on_empty_space();
 
@@ -250,8 +259,7 @@ void Assets_Window::refresh()
 {
 	const fs::path root = registry.get_root().empty() ? Core::get_instance()->get_assets_dir() : registry.get_root();
 	is_scanned          = true;
-	size_cache.clear();
-	properties_path.clear();
+	clear_file_caches();
 	if (!registry.scan(root))
 	{
 		set_status("The assets directory could not be scanned: " + root.string(), true);
@@ -362,8 +370,22 @@ void Assets_Window::draw_toolbar()
 
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::InputTextWithHint("##AssetSearch", "Search assets by name", search_buffer.data(), search_buffer.size());
+	draw_view_controls();
 }
 
+void Assets_Window::draw_view_controls()
+{
+	if (ImGui::RadioButton("Grid", view == View::GRID))
+		view = View::GRID;
+	ImGui::SameLine();
+	if (ImGui::RadioButton("List", view == View::LIST))
+		view = View::LIST;
+	ImGui::SameLine();
+	ImGui::BeginDisabled(view != View::GRID);
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::SliderFloat("##IconSize", &icon_size, MIN_ICON_SIZE, MAX_ICON_SIZE, "Icons: %.0f", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::EndDisabled();
+}
 
 void Assets_Window::draw_assets_directory() const
 {
@@ -392,7 +414,7 @@ void Assets_Window::draw_status() const
 		ImGui::TextDisabled("... and %zu more warnings", warnings.size() - MAX_LISTED_ITEMS);
 }
 
-void Assets_Window::draw_list()
+void Assets_Window::draw_items()
 {
 	const std::vector<Row> rows = get_rows();
 
@@ -400,71 +422,10 @@ void Assets_Window::draw_list()
 	std::vector<std::string> ordered_paths;
 	for (const Row& row : rows) ordered_paths.push_back(row.path);
 
-	if (ImGui::BeginTable("AssetTable", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY))
-	{
-		// the names take what the type does not need (the size is in the Properties window)
-		ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
-		ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Material").x);
-
-		for (const Row& row : rows)
-		{
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(0);
-
-			ImGui::PushID(row.path.c_str());
-			const bool is_selected = selection.is_selected(row.path);
-			if (ImGui::Selectable(
-					row.name.c_str(),
-					is_selected,
-					ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap))
-			{
-				if (row.is_folder && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-				{ // a double click enters a folder
-					current_folder = row.path;
-					selection.clear();
-				}
-				else
-				{
-					click_row(row.path, ordered_paths);
-					const Asset* asset = registry.find_by_path(row.path);
-					if (asset != nullptr && asset->type == Asset_Type::MATERIAL && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-					{ // a double click on a material edits it (loading it first if the library does not have it yet)
-						std::string error;
-						material_to_edit = find_or_load_material(registry.get_root() / row.path, error);
-						if (!material_to_edit)
-							set_status("The material \"" + row.name + "\" could not be loaded: " + error, true);
-					}
-				}
-			}
-
-			draw_drag_source(row.path);
-			if (row.is_folder)
-				draw_drop_target(row.path);
-			else
-				draw_refusing_target("Items are dropped onto a folder, not onto an asset");
-
-			// the menu of the right click: the item is selected first, so that the operations are about it
-			if (ImGui::BeginPopupContextItem("##RowMenu"))
-			{
-				if (!selection.is_selected(row.path))
-					click_row(row.path, ordered_paths);
-				draw_new_asset_menu_items();
-				ImGui::Separator();
-				if (ImGui::MenuItem("Duplicate", nullptr, false, get_selection_duplicate_error().empty()))
-					duplicate_selection();
-				if (ImGui::MenuItem("Rename", nullptr, false, selection.get_paths().size() == 1))
-					request_rename();
-				if (ImGui::MenuItem("Delete"))
-					request_delete();
-				ImGui::EndPopup();
-			}
-			ImGui::PopID();
-
-			ImGui::TableSetColumnIndex(1);
-			ImGui::TextDisabled("%s", row.type.c_str());
-		}
-		ImGui::EndTable();
-	}
+	if (view == View::GRID)
+		draw_grid_view(rows, ordered_paths);
+	else
+		draw_list_view(rows, ordered_paths);
 
 	if (rows.empty())
 		ImGui::TextDisabled(search_buffer[0] != '\0' ? "No asset matches the search." : "This folder is empty.");
@@ -472,6 +433,185 @@ void Assets_Window::draw_list()
 	// clicking the empty space unselects everything
 	if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered())
 		selection.clear();
+}
+
+void Assets_Window::draw_grid_view(const std::vector<Row>& rows, const std::vector<std::string>& ordered_paths)
+{
+	const ImGuiStyle& style = ImGui::GetStyle();
+	const float       line_height{ ImGui::GetTextLineHeight() };
+	const float       cell_width{ std::max(icon_size, MIN_CELL_WIDTH) + style.FramePadding.x * 2.0f };
+	const float       cell_height{ icon_size + line_height * CELL_NAME_LINES + style.FramePadding.y * 3.0f };
+
+	// as many cells in a line as fit (at least one)
+	const float available_width{ ImGui::GetContentRegionAvail().x };
+	const int   columns{ std::max(1, static_cast<int>((available_width + style.ItemSpacing.x) / (cell_width + style.ItemSpacing.x))) };
+	// the characters of a name that fit in a line of a cell (the font of the GUI gives every character the same width)
+	const float       character_width{ ImGui::CalcTextSize("M").x };
+	const std::size_t line_characters{ static_cast<std::size_t>(std::max(1.0f, cell_width / character_width)) };
+
+	for (std::size_t i = 0; i < rows.size(); ++i)
+	{
+		const Row& row = rows[i];
+		if (i % static_cast<std::size_t>(columns) != 0)
+			ImGui::SameLine();
+
+		ImGui::PushID(row.path.c_str());
+		ImDrawList*  draw_list = ImGui::GetWindowDrawList();
+		const ImVec2 cell{ ImGui::GetCursorScreenPos() };
+		const bool   is_clicked = ImGui::Selectable(
+			"##Item",
+			selection.is_selected(row.path),
+			ImGuiSelectableFlags_AllowDoubleClick,
+			ImVec2{ cell_width, cell_height });
+		const bool is_visible{ ImGui::IsItemVisible() };
+		// the whole name (the path, when the search shows it) and the type, unless something is being dragged
+		if (ImGui::GetDragDropPayload() == nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+			ImGui::SetTooltip("%s\n%s", row.name.c_str(), row.type.c_str());
+
+		// the icon and the name are drawn over the item, so that the item stays the last one for what handle_item does
+		if (is_visible)
+		{
+			draw_list->PushClipRect(cell, ImVec2{ cell.x + cell_width, cell.y + cell_height }, true);
+			draw_icon(draw_list, row.icon, ImVec2{ cell.x + (cell_width - icon_size) * 0.5f, cell.y + style.FramePadding.y }, icon_size);
+			float text_y{ cell.y + icon_size + style.FramePadding.y * 2.0f };
+			for (const std::string& line : String_Utils::split_into_lines(row.label, line_characters, CELL_NAME_LINES))
+			{
+				const float text_x{ cell.x + std::max(0.0f, (cell_width - ImGui::CalcTextSize(line.c_str()).x) * 0.5f) };
+				draw_list->AddText(ImVec2{ text_x, text_y }, ImGui::GetColorU32(ImGuiCol_Text), line.c_str());
+				text_y += line_height;
+			}
+			draw_list->PopClipRect();
+		}
+
+		handle_item(row, ordered_paths, is_clicked);
+		ImGui::PopID();
+	}
+}
+
+void Assets_Window::draw_list_view(const std::vector<Row>& rows, const std::vector<std::string>& ordered_paths)
+{
+	if (!ImGui::BeginTable("AssetTable", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY))
+		return;
+
+	// the names take what the type does not need (the size is in the Properties window)
+	ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
+	ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Material").x);
+
+	for (const Row& row : rows)
+	{
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+
+		ImGui::PushID(row.path.c_str());
+		ImDrawList*  draw_list = ImGui::GetWindowDrawList();
+		const ImVec2 position{ ImGui::GetCursorScreenPos() };
+		const bool   is_clicked = ImGui::Selectable(
+			"##Item",
+			selection.is_selected(row.path),
+			ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap);
+
+		// a small icon before the name, drawn over the item, which stays the last one for what handle_item does
+		const float icon_side{ ImGui::GetTextLineHeight() };
+		draw_icon(draw_list, row.icon, position, icon_side);
+		draw_list->AddText(
+			ImVec2{ position.x + icon_side + ImGui::GetStyle().ItemInnerSpacing.x, position.y },
+			ImGui::GetColorU32(ImGuiCol_Text),
+			row.name.c_str());
+
+		handle_item(row, ordered_paths, is_clicked);
+		ImGui::PopID();
+
+		ImGui::TableSetColumnIndex(1);
+		ImGui::TextDisabled("%s", row.type.c_str());
+	}
+	ImGui::EndTable();
+}
+
+void Assets_Window::handle_item(const Row& row, const std::vector<std::string>& ordered_paths, bool is_clicked)
+{
+	if (is_clicked)
+	{
+		if (row.is_folder && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+		{ // a double click enters a folder
+			current_folder = row.path;
+			selection.clear();
+		}
+		else
+		{
+			click_row(row.path, ordered_paths);
+			const Asset* asset = registry.find_by_path(row.path);
+			if (asset != nullptr && asset->type == Asset_Type::MATERIAL && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+			{ // a double click on a material edits it (loading it first if the library does not have it yet)
+				std::string error;
+				material_to_edit = find_or_load_material(registry.get_root() / row.path, error);
+				if (!material_to_edit)
+					set_status("The material \"" + row.name + "\" could not be loaded: " + error, true);
+			}
+		}
+	}
+
+	draw_drag_source(row.path);
+	if (row.is_folder)
+		draw_drop_target(row.path);
+	else
+		draw_refusing_target("Items are dropped onto a folder, not onto an asset");
+
+	// the menu of the right click: the item is selected first, so that the operations are about it
+	if (ImGui::BeginPopupContextItem("##RowMenu"))
+	{
+		if (!selection.is_selected(row.path))
+			click_row(row.path, ordered_paths);
+		draw_new_asset_menu_items();
+		ImGui::Separator();
+		if (ImGui::MenuItem("Duplicate", nullptr, false, get_selection_duplicate_error().empty()))
+			duplicate_selection();
+		if (ImGui::MenuItem("Rename", nullptr, false, selection.get_paths().size() == 1))
+			request_rename();
+		if (ImGui::MenuItem("Delete"))
+			request_delete();
+		ImGui::EndPopup();
+	}
+}
+
+void Assets_Window::draw_icon(ImDrawList* draw_list, Asset_Icon icon, const ImVec2& position, float size)
+{
+	auto texture = icon_textures.find(icon);
+	if (texture == icon_textures.end())
+	{ // loaded once, even if it cannot be (the Texture says why)
+		const std::string file{ Core::get_instance()->get_resource_path(Asset_Icons::get_resource_path(icon)) };
+		texture = icon_textures.emplace(icon, std::make_shared<Texture>("Asset Icon", file, Texture_Type::UNDEFINED)).first;
+	}
+	if (texture->second->get_texture_id() != 0)
+		draw_list->AddImage(
+			static_cast<ImTextureID>(texture->second->get_texture_id()),
+			position,
+			ImVec2{ position.x + size, position.y + size });
+}
+
+Asset_Icon Assets_Window::get_asset_icon(const Asset& asset)
+{
+	if (asset.type != Asset_Type::LIGHT)
+		return Asset_Icons::get_icon(asset.type);
+
+	const std::string path{ asset.path.generic_string() };
+	auto              cached = light_type_cache.find(path);
+	if (cached == light_type_cache.end())
+	{ // a descriptor that cannot be read has the icon of a light of an unknown kind (dropping it says what is wrong with it)
+		std::string               error;
+		const auto                descriptor = Node_Factory::load_light_descriptor(registry.get_root() / asset.path, error);
+		std::optional<Light_Type> type;
+		if (descriptor)
+			type = descriptor->type;
+		cached = light_type_cache.emplace(path, type).first;
+	}
+	return Asset_Icons::get_icon(asset.type, cached->second);
+}
+
+void Assets_Window::clear_file_caches()
+{
+	size_cache.clear();
+	properties_path.clear();
+	light_type_cache.clear();
 }
 
 void Assets_Window::draw_dialogs()
@@ -616,8 +756,7 @@ bool Assets_Window::create_folder(const std::string& name, std::string& error)
 	if (!registry.create_folder(current_folder, name, created, error))
 		return false;
 
-	size_cache.clear();
-	properties_path.clear();
+	clear_file_caches();
 	selection.select(created.generic_string());
 	Core::get_instance()->get_selection_manager()->clear_selection(); // the selection of the App is the assets now
 	set_status("Created the folder \"" + name + "\".", false);
@@ -632,8 +771,7 @@ bool Assets_Window::rename_item(const std::string& path, const std::string& name
 		return false;
 
 	const std::string new_path = renamed.generic_string();
-	size_cache.clear();
-	properties_path.clear();
+	clear_file_caches();
 	// what was selected and the folder that is shown follow the item
 	selection.retarget(path, new_path);
 	if (is_same_or_inside(current_folder, path))
@@ -662,8 +800,7 @@ void Assets_Window::delete_items(const std::vector<std::string>& paths)
 			errors += (errors.empty() ? "" : " ") + std::string{ "\"" } + name_of(path) + "\": " + error + ".";
 	}
 
-	size_cache.clear();
-	properties_path.clear();
+	clear_file_caches();
 	warnings.clear();
 	fix_current_folder();
 	if (errors.empty())
@@ -1130,7 +1267,7 @@ void Assets_Window::refuse_on_empty_space()
 {
 	// the space of a list that is not a target: it is not a folder, so the items are refused
 	if (!drop_target_found)
-		draw_refusing_target("Items are dropped onto a folder of the tree or of the list");
+		draw_refusing_target("Items are dropped onto a folder, here or in the path bar");
 }
 
 void Assets_Window::refuse_dragged_items(const std::string& reason)
@@ -1337,8 +1474,7 @@ void Assets_Window::move_items(const std::vector<std::string>& paths, const std:
 			errors += (errors.empty() ? "" : " ") + std::string{ "\"" } + name_of(path) + "\": " + error + ".";
 	}
 
-	size_cache.clear();
-	properties_path.clear();
+	clear_file_caches();
 	warnings = moved_warnings;
 	fix_current_folder();
 
@@ -1379,14 +1515,26 @@ std::vector<Assets_Window::Row> Assets_Window::get_rows()
 		const std::string wanted = to_lowercase(search_buffer.data());
 		for (const Asset& asset : registry.get_assets())
 			if (to_lowercase(asset.name).find(wanted) != std::string::npos)
-				rows.push_back({ asset.path.generic_string(), asset.path.generic_string(), Asset_Registry::to_string(asset.type), false });
+				rows.push_back(
+					{ asset.path.generic_string(),
+					  asset.path.generic_string(),
+					  Asset_Registry::to_string(asset.type),
+					  false,
+					  get_asset_icon(asset),
+					  grid_label_of(asset) });
 		return rows;
 	}
 
-	for (const std::string& folder : get_subfolders(current_folder)) rows.push_back({ folder, name_of(folder), "Folder", true });
+	for (const std::string& folder : get_subfolders(current_folder))
+		rows.push_back({ folder, name_of(folder), "Folder", true, Asset_Icon::FOLDER, name_of(folder) });
 	for (const Asset* asset : registry.get_assets_in_folder(current_folder))
 		rows.push_back(
-			{ asset->path.generic_string(), name_of(asset->path.generic_string()), Asset_Registry::to_string(asset->type), false });
+			{ asset->path.generic_string(),
+			  name_of(asset->path.generic_string()),
+			  Asset_Registry::to_string(asset->type),
+			  false,
+			  get_asset_icon(*asset),
+			  grid_label_of(*asset) });
 	return rows;
 }
 

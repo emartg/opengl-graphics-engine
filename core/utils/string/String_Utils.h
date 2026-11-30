@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Forward declaration of classes to avoid cyclic includes and allow virtual interfaces and pointers
 class Node;
@@ -63,4 +64,11 @@ public:
 	// of a uniform struct): a letter or underscore followed by letters, digits, or underscores, which does not
 	// start with the reserved "gl_" prefix nor contain two consecutive underscores (also reserved)
 	static bool is_glsl_identifier(const std::string& text);
+
+	// Splits a text (UTF-8) into at most max_lines lines of at most max_characters characters each, to show a long name in a
+	// narrow space. A line ends after a space, an underscore, a hyphen, or a slash, or before a dot, when that does not leave
+	// less than half of it empty, and inside a word otherwise; a space at the end of a line is left out. When the text does
+	// not fit, the last line ends with "..." (counted in its characters). A character is never cut into its bytes. Returns
+	// no line for an empty text, or when max_characters or max_lines is 0
+	static std::vector<std::string> split_into_lines(const std::string& text, std::size_t max_characters, std::size_t max_lines);
 };

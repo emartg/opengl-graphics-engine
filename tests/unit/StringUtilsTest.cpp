@@ -90,3 +90,46 @@ TEST(StringUtilsTest, IsGlslIdentifierRejectsTheReservedPrefixAndDoubleUnderscor
 	EXPECT_FALSE(String_Utils::is_glsl_identifier("albedo__map"));
 	EXPECT_TRUE(String_Utils::is_glsl_identifier("glossiness")); // only the "gl_" prefix is reserved
 }
+
+// Lines of a Long Name
+// --------------------
+TEST(StringUtilsTest, SplitIntoLinesKeepsATextThatFits)
+{
+	EXPECT_EQ(String_Utils::split_into_lines("teapot.obj", 10, 2), (std::vector<std::string>{ "teapot.obj" }));
+	EXPECT_TRUE(String_Utils::split_into_lines("", 10, 2).empty());
+}
+
+TEST(StringUtilsTest, SplitIntoLinesBreaksAtANaturalPlace)
+{
+	EXPECT_EQ(String_Utils::split_into_lines("cube.shape.json", 11, 2), (std::vector<std::string>{ "cube.shape", ".json" }));
+	EXPECT_EQ(String_Utils::split_into_lines("traffic_cone_01", 10, 2), (std::vector<std::string>{ "traffic_", "cone_01" }));
+	EXPECT_EQ(String_Utils::split_into_lines("New Folder", 6, 2), (std::vector<std::string>{ "New", "Folder" }));
+}
+
+TEST(StringUtilsTest, SplitIntoLinesCutsAWordThatHasNoBreak)
+{
+	EXPECT_EQ(String_Utils::split_into_lines("abcdefghij", 6, 2), (std::vector<std::string>{ "abcdef", "ghij" }));
+	// a break in the first half of a line would leave it mostly empty
+	EXPECT_EQ(String_Utils::split_into_lines("a_bcdefghij", 8, 2), (std::vector<std::string>{ "a_bcdefg", "hij" }));
+}
+
+TEST(StringUtilsTest, SplitIntoLinesEndsACutTextWithDots)
+{
+	EXPECT_EQ(String_Utils::split_into_lines("abcdefghijklmnop", 6, 2), (std::vector<std::string>{ "abcdef", "ghi..." }));
+	EXPECT_EQ(String_Utils::split_into_lines("abcdefghij", 6, 1), (std::vector<std::string>{ "abc..." }));
+	EXPECT_EQ(String_Utils::split_into_lines("abcdefghij", 2, 1), (std::vector<std::string>{ ".." }));
+}
+
+TEST(StringUtilsTest, SplitIntoLinesNeverCutsACharacterOfSeveralBytes)
+{
+	// four characters of two bytes each (UTF-8 for a, e, i, and o with an acute accent)
+	const std::string text{ "\xC3\xA1\xC3\xA9\xC3\xAD\xC3\xB3" };
+	EXPECT_EQ(String_Utils::split_into_lines(text, 4, 1), (std::vector<std::string>{ text }));
+	EXPECT_EQ(String_Utils::split_into_lines(text, 3, 2), (std::vector<std::string>{ text.substr(0, 6), text.substr(6) }));
+}
+
+TEST(StringUtilsTest, SplitIntoLinesGivesNoLineWithoutSpace)
+{
+	EXPECT_TRUE(String_Utils::split_into_lines("teapot", 0, 2).empty());
+	EXPECT_TRUE(String_Utils::split_into_lines("teapot", 6, 0).empty());
+}

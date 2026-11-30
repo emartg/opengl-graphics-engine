@@ -122,3 +122,57 @@ bool String_Utils::is_glsl_identifier(const std::string& text)
 	// the "gl_" prefix and two consecutive underscores are reserved by GLSL
 	return has_valid_characters && !text.starts_with("gl_") && text.find("__") == std::string::npos;
 }
+
+std::vector<std::string> String_Utils::split_into_lines(const std::string& text, std::size_t max_characters, std::size_t max_lines)
+{
+	std::vector<std::string> lines;
+	if (max_characters == 0 || max_lines == 0)
+		return lines;
+
+	// where each character starts (the bytes that continue a UTF-8 character look like 10xxxxxx), and the end of the text
+	std::vector<std::size_t> starts;
+	for (std::size_t i = 0; i < text.size(); ++i)
+		if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80)
+			starts.push_back(i);
+	const std::size_t count = starts.size();
+	starts.push_back(text.size());
+	const auto slice = [&text, &starts](std::size_t first, std::size_t last) {
+		return text.substr(starts[first], starts[last] - starts[first]);
+	};
+
+	std::size_t first = 0;
+	while (first < count && lines.size() < max_lines)
+	{
+		if (count - first <= max_characters)
+		{ // the rest fits
+			lines.push_back(slice(first, count));
+			break;
+		}
+		if (lines.size() + 1 == max_lines)
+		{ // the last line, and the rest does not fit: it is cut, with the dots that say so
+			const std::size_t dots = std::min<std::size_t>(3, max_characters);
+			lines.push_back(slice(first, first + max_characters - dots) + std::string(dots, '.'));
+			break;
+		}
+
+		// the longest line that ends at a natural break, without leaving less than half of it empty
+		std::size_t end = first + max_characters;
+		for (std::size_t candidate = first + max_characters; candidate > first + max_characters / 2; --candidate)
+		{
+			const char before = text[starts[candidate - 1]];
+			if (before == ' ' || before == '_' || before == '-' || before == '/' || text[starts[candidate]] == '.' ||
+				text[starts[candidate]] == ' ')
+			{
+				end = candidate;
+				break;
+			}
+		}
+
+		std::string line = slice(first, end);
+		while (!line.empty() && line.back() == ' ') line.pop_back();
+		lines.push_back(line);
+		first = end;
+		while (first < count && text[starts[first]] == ' ') ++first;
+	}
+	return lines;
+}
