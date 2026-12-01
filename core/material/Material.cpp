@@ -3,8 +3,9 @@
  * This file implements the Material class, which describes how the surface of an object is shaded: the shader
  * program that draws it, the values of the shader's material parameters (e.g., the shininess), and the textures
  * of its texture slots (e.g., the albedo map). Materials are assets, shared by every object that uses them,
- * and objects can override some parameters for themselves. A material loaded from a descriptor file (or saved
- * to one) remembers its file, so that it can be saved again or reloaded (see Material_Library).
+ * and objects can override parameters for themselves, except the ones that the material blocks. A material loaded
+ * from a descriptor file (or saved to one) remembers its file, so that it can be saved again or reloaded (see
+ * Material_Library).
  */
 
 #include "Material.h"
@@ -133,6 +134,13 @@ void Material::apply(const Material_Parameters& parameters) const
 		return;
 
 	for (const auto& [parameter_name, value] : parameters) set_uniform(UNIFORM_PREFIX + parameter_name, value);
+}
+
+Material_Parameters Material::get_allowed_overrides(const Material_Parameters& overrides) const
+{
+	Material_Parameters allowed_overrides = overrides;
+	std::erase_if(allowed_overrides, [this](const auto& override_entry) { return !is_override_allowed(override_entry.first); });
+	return allowed_overrides;
 }
 
 // Private Methods

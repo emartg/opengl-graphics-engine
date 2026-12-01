@@ -25,7 +25,7 @@ A **modular, extensible 3D graphics engine** built from scratch with OpenGL 4.5.
   - *Properties* - real-time editing of transforms, color, opacity, light parameters, etc.
   - *Debug* - visualisation modes (Normal, Inverted Colors, Picking Colors, Grid Overlay) and performance stats.
   - *Assets* - browse the folders and assets of the assets directory (whose path on disk the panel shows) as a grid of icons or as a list, select them, and create, rename, move (by dragging), duplicate, and delete folders and assets; create materials and import models (with the files that they refer to), skyboxes, and textures by copying them into the assets; double-click a material to edit it; drag a model, a shape, or a light onto the scene to place it, a skybox to use it, and a material onto a model (in the scene or in the *Scene Graph*) to give it to that model.
-  - *Material Editor* - create, duplicate, rename, and edit materials (parameters, textures, environment map) while the scene is rendered with them, and save them to (or reload them from) their descriptor files.
+  - *Material Editor* - create, duplicate, rename, and edit materials (parameters, which of them objects cannot override, textures, environment map) while the scene is rendered with them, and save them to (or reload them from) their descriptor files.
 - **Efficient Event-Driven Loop** - Blocks on idle using `glfwWaitEvents()`, reducing CPU usage to near zero when inactive.
 - **Rendering Performance** - Frustum culling, geometries shared between identical meshes, instanced rendering of repeated shapes, and a shader storage buffer for any number of lights.
 - **Reusable Libraries** - `Engine::Core` and `Engine::Platform` can be consumed by other CMake projects (e.g., as a Git submodule).

@@ -7,16 +7,19 @@
  * materials created by the engine (e.g., those of imported models), and finds the materials by name. It also
  * saves materials to descriptor files and reloads them, duplicates them, and renames them (e.g., for an editor).
  *
- * Example of a descriptor ("instancing", "parameters", "textures", and "environment" are optional; a parameter value
- * is a number, a boolean, or an array of 2 to 4 numbers, set as the uniform u_material.<parameter name> of the shader,
- * and a texture is the path of an image file, relative to the descriptor, for a texture slot of the shader):
+ * Example of a descriptor ("instancing", "parameters", "blocked_overrides", "textures", and "environment" are
+ * optional; a parameter value is a number, a boolean, or an array of 2 to 4 numbers, set as the uniform
+ * u_material.<parameter name> of the shader, and a texture is the path of an image file, relative to the descriptor,
+ * for a texture slot of the shader):
  * {
  *     "name": "Default",
  *     "shader": "Lit Shader",
  *     "instancing": true,
  *     "parameters": { "shininess": 32.0 },
+ *     "blocked_overrides": [ "shininess" ],
  *     "textures": { "albedo_map": "../textures/wood.png" }
  * }
+ * "blocked_overrides" names the parameters that objects cannot override (without it, they can override every one).
  * The environment map sampled by the shader (as the cubemap u_environment_map) is "skybox" or "dynamic" (captured
  * every frame from each object), with an optional "environment_resolution" for the faces of dynamic cubemaps, e.g.:
  * { "name": "Mirror", "shader": "Reflective Shader", "environment": "dynamic", "environment_resolution": 512 }
@@ -30,6 +33,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -41,7 +45,8 @@ struct Material_Descriptor
 	std::string                                  name;
 	std::string                                  shader_name; // name of the shader in the shader library
 	Material_Parameters                          parameters;
-	std::map<std::string, std::filesystem::path> texture_paths; // image file of each texture slot
+	std::set<std::string>                        blocked_overrides; // parameters that objects cannot override
+	std::map<std::string, std::filesystem::path> texture_paths;     // image file of each texture slot
 	bool                                         supports_instancing{ false };
 	Environment_Mode                             environment_mode{ Environment_Mode::NONE };
 	unsigned int                                 environment_resolution{ Material::DEFAULT_ENVIRONMENT_RESOLUTION };
@@ -62,7 +67,7 @@ public:
 	// Parses the text of a material descriptor (JSON), resolving the texture files relative to the given base
 	// directory (the directory of the descriptor). Returns the descriptor, or an empty optional (and an error
 	// message) if the text is not valid JSON, lacks a required field ("name" and "shader"), or has a field,
-	// a parameter, or a texture of an invalid type
+	// a parameter, or a texture of an invalid type (the field "blocked_overrides" holds parameter names, each once)
 	static std::optional<Material_Descriptor>
 	parse_descriptor(const std::string& text, const std::filesystem::path& base_dir, std::string& error);
 
@@ -88,7 +93,8 @@ public:
 	// Loads a material from a descriptor file, with its shader from the given shader library and its textures, without
 	// adding it to the library (the file becomes the file of the material). Returns nullptr (and an error message) if
 	// the file is not a valid descriptor, its shader is not in the shader library, or one of its textures is not a slot
-	// of the shader or cannot be loaded
+	// of the shader or cannot be loaded. A blocked override of a name that is not a parameter in use of the shader
+	// blocks nothing (e.g., a typing mistake), so it is kept and reported with a warning
 	static std::shared_ptr<Material> load_file(const std::filesystem::path& file, const Shader_Library& shader_library, std::string& error);
 
 	// Saves a material to a descriptor file (creating or replacing it), which becomes the file of the material. Returns

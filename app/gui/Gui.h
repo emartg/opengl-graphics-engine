@@ -234,7 +234,8 @@ private:
 	// Draws the file dialog that loads an image file as the texture of a texture slot of a material
 	void draw_load_material_texture_dialog();
 
-	// Draws the controls of the parameters of the edited material (and of the shader parameters that it does not set)
+	// Draws the controls of the parameters of the edited material (and of the shader parameters that it does not set),
+	// each with whether objects can override it
 	void draw_material_parameter_controls(Material& material);
 	// Draws the controls of the textures of the edited material, by texture slot of its shader
 	void draw_material_texture_controls(Material& material);

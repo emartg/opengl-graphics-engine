@@ -1,10 +1,12 @@
 /*
  * MaterialTest.cpp
  * This file contains the unit tests of the Material class that do not require an OpenGL context: the material
- * parameters of a shader, found from the active uniforms of its program, and the parameters and textures of a material.
+ * parameters of a shader, found from the active uniforms of its program, the parameters and textures of a material,
+ * and the overrides of its parameters that it allows.
  */
 
 #include <map>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -77,4 +79,51 @@ TEST(MaterialTest, SetsAndRemovesParametersAndTextures)
 	EXPECT_TRUE(material.get_textures().contains("albedo_map"));
 	material.remove_texture("albedo_map");
 	EXPECT_TRUE(material.get_textures().empty());
+}
+
+// Overrides
+// ---------
+TEST(MaterialTest, AllowsEveryOverrideUntilItIsBlocked)
+{
+	Material material{ "Test", nullptr, { { "shininess", 32.0f } } };
+	EXPECT_TRUE(material.get_blocked_overrides().empty());
+	EXPECT_TRUE(material.is_override_allowed("shininess"));
+	EXPECT_TRUE(material.is_override_allowed("a_parameter_that_it_does_not_have"));
+
+	material.set_is_override_allowed("shininess", false);
+	material.set_is_override_allowed("shininess", false); // blocking it again changes nothing
+	material.set_is_override_allowed("tint", true);       // allowing a parameter that is not blocked changes nothing
+	EXPECT_FALSE(material.is_override_allowed("shininess"));
+	EXPECT_TRUE(material.is_override_allowed("tint"));
+	EXPECT_EQ(material.get_blocked_overrides(), std::set<std::string>{ "shininess" });
+
+	// the block is about the objects: the material's own value can still be changed, and the block does not depend on it
+	material.set_parameter("shininess", 64.0f);
+	material.remove_parameter("shininess");
+	EXPECT_FALSE(material.is_override_allowed("shininess"));
+
+	material.set_is_override_allowed("shininess", true);
+	EXPECT_TRUE(material.is_override_allowed("shininess"));
+	EXPECT_TRUE(material.get_blocked_overrides().empty());
+
+	material.set_blocked_overrides({ "a", "b" });
+	material.set_blocked_overrides({ "c" }); // replaces the previous names
+	EXPECT_EQ(material.get_blocked_overrides(), std::set<std::string>{ "c" });
+}
+
+TEST(MaterialTest, LeavesOutTheOverridesThatItBlocks)
+{
+	const Material_Parameters overrides{ { "shininess", 8.0f }, { "tint", glm::vec3{ 1.0f, 0.0f, 0.0f } }, { "enabled", true } };
+	Material                  material{ "Test", nullptr };
+	EXPECT_EQ(material.get_allowed_overrides(overrides), overrides);
+
+	material.set_blocked_overrides({ "tint", "a_parameter_that_is_not_overridden" });
+	const Material_Parameters allowed_overrides = material.get_allowed_overrides(overrides);
+
+	EXPECT_EQ(allowed_overrides, (Material_Parameters{ { "shininess", 8.0f }, { "enabled", true } }));
+	EXPECT_EQ(overrides.size(), 3u); // the overrides that were given do not change
+	EXPECT_TRUE(material.get_allowed_overrides({}).empty());
+
+	material.set_blocked_overrides({ "shininess", "tint", "enabled" });
+	EXPECT_TRUE(material.get_allowed_overrides(overrides).empty());
 }
