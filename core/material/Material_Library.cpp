@@ -167,6 +167,30 @@ Material_Library::parse_descriptor(const std::string& text, const std::filesyste
 		}
 	}
 
+	// optional field: the material parameters that objects cannot override
+	if (json.contains("blocked_overrides"))
+	{
+		if (!json["blocked_overrides"].is_array())
+		{
+			error = "The field \"blocked_overrides\" must be an array of parameter names";
+			return std::nullopt;
+		}
+		for (const auto& json_name : json["blocked_overrides"])
+		{
+			const std::string parameter_name = json_name.is_string() ? json_name.get<std::string>() : "";
+			if (!String_Utils::is_glsl_identifier(parameter_name))
+			{
+				error = "The field \"blocked_overrides\" must hold parameter names (GLSL identifiers), not " + json_name.dump();
+				return std::nullopt;
+			}
+			if (!descriptor.blocked_overrides.insert(parameter_name).second)
+			{
+				error = "The field \"blocked_overrides\" names the parameter \"" + parameter_name + "\" more than once";
+				return std::nullopt;
+			}
+		}
+	}
+
 	// optional fields: the environment map sampled by the shader, and the resolution of the dynamic cubemaps
 	if (json.contains("environment"))
 	{
@@ -248,6 +272,7 @@ std::optional<Material_Descriptor> Material_Library::to_descriptor(const Materia
 	descriptor.name                   = material.get_name();
 	descriptor.shader_name            = material.get_shader()->get_name();
 	descriptor.parameters             = material.get_parameters();
+	descriptor.blocked_overrides      = material.get_blocked_overrides();
 	descriptor.supports_instancing    = material.get_supports_instancing();
 	descriptor.environment_mode       = material.get_environment_mode();
 	descriptor.environment_resolution = material.get_environment_resolution();
@@ -283,6 +308,8 @@ std::string Material_Library::write_descriptor(const Material_Descriptor& descri
 		json["parameters"] = nlohmann::ordered_json::object();
 		for (const auto& [parameter_name, value] : descriptor.parameters) json["parameters"][parameter_name] = to_json_value(value);
 	}
+	if (!descriptor.blocked_overrides.empty())
+		json["blocked_overrides"] = descriptor.blocked_overrides; // sorted, as the parameters are
 	if (!descriptor.texture_paths.empty())
 	{
 		json["textures"] = nlohmann::ordered_json::object();
@@ -384,6 +411,7 @@ Material_Library::load_file(const std::filesystem::path& file, const Shader_Libr
 	// create the material, with its textures (only for the slots of its shader)
 	auto material = std::make_shared<Material>(descriptor->name, shader, descriptor->parameters, descriptor->supports_instancing);
 	material->set_environment(descriptor->environment_mode, descriptor->environment_resolution);
+	material->set_blocked_overrides(descriptor->blocked_overrides);
 	material->set_file_path(file);
 	for (const auto& [slot, path] : descriptor->texture_paths)
 	{
@@ -402,6 +430,14 @@ Material_Library::load_file(const std::filesystem::path& file, const Shader_Libr
 		}
 		material->set_texture(slot, texture);
 	}
+
+	// a blocked name that is not a parameter of the shader blocks nothing, which may be a typing mistake, so it is reported
+	const Material_Parameters shader_parameters = Material::get_shader_parameters(*shader);
+	for (const auto& parameter_name : descriptor->blocked_overrides)
+		if (!shader_parameters.contains(parameter_name))
+			std::cerr << "[WARNING::MATERIAL_LIBRARY::load_file] The material '" << descriptor->name << "' blocks the override of '"
+					  << parameter_name << "', which is not a parameter that the shader '" << descriptor->shader_name << "' uses"
+					  << std::endl;
 	return material;
 }
 

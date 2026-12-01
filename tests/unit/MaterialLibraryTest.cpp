@@ -163,6 +163,38 @@ TEST(MaterialLibraryTest, RejectsParameterNamesAndTextureSlotsThatAreNotGlslIden
 	EXPECT_NE(error.find("1map"), std::string::npos);
 }
 
+TEST(MaterialLibraryTest, ParsesTheBlockedOverrides)
+{
+	std::string error;
+	for (const char* fields : { "", R"(, "blocked_overrides": [])" })
+	{
+		const std::string text       = std::string(R"({ "name": "T", "shader": "S")") + fields + " }";
+		const auto        descriptor = Material_Library::parse_descriptor(text, fs::path{}, error);
+		ASSERT_TRUE(descriptor.has_value()) << error;
+		EXPECT_TRUE(descriptor->blocked_overrides.empty()) << fields;
+	}
+
+	// the names do not need to be among the parameters of the descriptor
+	const auto descriptor = Material_Library::parse_descriptor(
+		R"({ "name": "T", "shader": "S", "parameters": { "shininess": 32 }, "blocked_overrides": [ "tint", "shininess" ] })",
+		fs::path{},
+		error);
+	ASSERT_TRUE(descriptor.has_value()) << error;
+	EXPECT_EQ(descriptor->blocked_overrides, (std::set<std::string>{ "shininess", "tint" }));
+}
+
+TEST(MaterialLibraryTest, RejectsInvalidBlockedOverrides)
+{
+	for (const char* value :
+		 { R"("shininess")", "{}", "true", "null", "[1]", R"([""])", R"([["shininess"]])", R"(["base-shininess"])", R"(["tint", "tint"])" })
+	{
+		std::string       error;
+		const std::string text = std::string(R"({ "name": "T", "shader": "S", "blocked_overrides": )") + value + " }";
+		EXPECT_FALSE(Material_Library::parse_descriptor(text, fs::path{}, error).has_value()) << value;
+		EXPECT_NE(error.find("blocked_overrides"), std::string::npos) << error;
+	}
+}
+
 TEST(MaterialLibraryTest, ParsesTheEnvironmentModeAndResolution)
 {
 	std::string error;
@@ -296,6 +328,29 @@ TEST(MaterialLibraryTest, WritesOnlyTheOptionalFieldsThatAreNotDefaults)
 	EXPECT_EQ(text, "{\n  \"name\": \"Test\",\n  \"shader\": \"S\"\n}\n");
 }
 
+TEST(MaterialLibraryTest, WritesTheBlockedOverridesSortedBetweenTheParametersAndTheTextures)
+{
+	const fs::path      base_dir = fs::temp_directory_path() / "engine_unit_tests_materials";
+	Material_Descriptor descriptor;
+	descriptor.name              = "Test";
+	descriptor.shader_name       = "S";
+	descriptor.parameters        = { { "shininess", 32.0f } };
+	descriptor.blocked_overrides = { "tint", "shininess" };
+	descriptor.texture_paths     = { { "albedo_map", base_dir / "wood.png" } };
+
+	const std::string text = Material_Library::write_descriptor(descriptor, base_dir);
+
+	EXPECT_EQ(
+		text,
+		"{\n  \"name\": \"Test\",\n  \"shader\": \"S\",\n  \"parameters\": {\n    \"shininess\": 32.0\n  },\n"
+		"  \"blocked_overrides\": [\n    \"shininess\",\n    \"tint\"\n  ],\n  \"textures\": {\n    \"albedo_map\": \"wood.png\"\n  "
+		"}\n}\n");
+	std::string error;
+	const auto  parsed = Material_Library::parse_descriptor(text, base_dir, error);
+	ASSERT_TRUE(parsed.has_value()) << error;
+	EXPECT_EQ(parsed->blocked_overrides, descriptor.blocked_overrides);
+}
+
 TEST(MaterialLibraryTest, WritesInvalidUtf8AsReplacementCharacters)
 {
 	Material_Descriptor descriptor;
@@ -315,6 +370,7 @@ TEST(MaterialLibraryTest, ConvertsAMaterialToItsDescriptor)
 	auto     shader = std::make_shared<Shader>("Test Shader", "test.vert.glsl", "test.frag.glsl");
 	Material material{ "Test", shader, { { "shininess", 16.0f } }, true };
 	material.set_environment(Environment_Mode::SKYBOX);
+	material.set_is_override_allowed("shininess", false);
 
 	std::string error;
 	const auto  descriptor = Material_Library::to_descriptor(material, error);
@@ -323,6 +379,7 @@ TEST(MaterialLibraryTest, ConvertsAMaterialToItsDescriptor)
 	EXPECT_EQ(descriptor->name, "Test");
 	EXPECT_EQ(descriptor->shader_name, "Test Shader");
 	EXPECT_EQ(descriptor->parameters, material.get_parameters());
+	EXPECT_EQ(descriptor->blocked_overrides, material.get_blocked_overrides());
 	EXPECT_TRUE(descriptor->supports_instancing);
 	EXPECT_EQ(descriptor->environment_mode, Environment_Mode::SKYBOX);
 	EXPECT_TRUE(descriptor->texture_paths.empty());
@@ -393,6 +450,7 @@ TEST(MaterialLibraryTest, DuplicatesAMaterialWithAUniqueNameAndWithoutItsFile)
 	Material_Library library;
 	auto             original = library.add(std::make_shared<Material>("Glass", nullptr, Material_Parameters{ { "ratio", 0.5f } }, true));
 	original->set_environment(Environment_Mode::DYNAMIC, 256);
+	original->set_is_override_allowed("ratio", false);
 	original->set_file_path("glass.material.json");
 
 	const auto copy = library.duplicate(*original);
@@ -400,6 +458,7 @@ TEST(MaterialLibraryTest, DuplicatesAMaterialWithAUniqueNameAndWithoutItsFile)
 	EXPECT_EQ(copy->get_name(), "Glass (2)");
 	EXPECT_NE(copy, original);
 	EXPECT_EQ(copy->get_parameters(), original->get_parameters());
+	EXPECT_EQ(copy->get_blocked_overrides(), original->get_blocked_overrides());
 	EXPECT_TRUE(copy->get_supports_instancing());
 	EXPECT_EQ(copy->get_environment_mode(), Environment_Mode::DYNAMIC);
 	EXPECT_EQ(copy->get_environment_resolution(), 256u);

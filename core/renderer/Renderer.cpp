@@ -571,7 +571,10 @@ std::shared_ptr<Shader> Renderer::bind_material(const Material& material, const 
 	const auto& shader = material.get_shader();
 	shader->use();
 	material.apply();
-	material.apply(node.get_material_overrides());
+	// the overrides that the material blocks are left out; checked here, for each material that draws the node, since a
+	// node can be drawn with several materials, and its material can change
+	if (!node.get_material_overrides().empty())
+		material.apply(material.get_allowed_overrides(node.get_material_overrides()));
 	shader->set_vec4("u_object_albedo", node.get_albedo());
 	shader->set_mat4("u_model", node.get_world_model_matrix());
 	if (material.get_environment_mode() != Environment_Mode::NONE)

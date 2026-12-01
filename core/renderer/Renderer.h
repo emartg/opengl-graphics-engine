@@ -245,8 +245,8 @@ protected:
 	// the mesh's own material (e.g., the material of an imported model), or the default material
 	std::shared_ptr<Material> get_mesh_material(const Node& node, const Mesh& mesh) const;
 	// Uses the shader of the material, and sets the material parameters and textures, the parameters that the node
-	// overrides, the albedo color of the node, and its world model matrix. Returns the shader, or nullptr if the
-	// material has no shader
+	// overrides and the material allows, the albedo color of the node, and its world model matrix. Returns the shader,
+	// or nullptr if the material has no shader
 	std::shared_ptr<Shader> bind_material(const Material& material, const Node& node) const;
 	// Draws the meshes of a node (if any), each one with its material
 	void draw_model_meshes(const Node& node) const;

@@ -195,7 +195,9 @@ public:
 	const std::shared_ptr<Material>& get_material() const { return material; }
 	void                             set_material(const std::shared_ptr<Material>& material) { this->material = material; }
 
-	// Gets and sets the material parameters that the node overrides for itself (applied after its material's)
+	// Gets and sets the material parameters that the node overrides for itself (applied after its material's). A
+	// material that blocks one of them draws the node with its own value, and the node keeps the override, which applies
+	// again with a material that allows it (see Material::is_override_allowed)
 	const Material_Parameters& get_material_overrides() const { return material_overrides; }
 	void                       set_material_override(const std::string& parameter_name, const Material_Value& value)
 	{

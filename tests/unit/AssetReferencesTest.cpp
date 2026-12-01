@@ -11,6 +11,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -115,6 +116,24 @@ TEST_F(AssetReferencesTest, MovingATextureUpdatesTheMaterialsThatUseIt)
 	EXPECT_EQ(texture_of("materials/pine.material.json", "albedo_map"), "archive/wood.png");
 	EXPECT_NE(read_text("materials/oak.material.json"), untouched);
 	EXPECT_NE(read_text("materials/oak.material.json").find("../archive/wood.png"), std::string::npos); // relative paths
+}
+
+TEST_F(AssetReferencesTest, UpdatingTheTexturesOfAMaterialKeepsItsBlockedOverrides)
+{
+	create_file("textures/wood.png");
+	fs::create_directories(root / "materials");
+	std::ofstream{ root / "materials/oak.material.json", std::ios::binary }
+		<< R"({ "name": "Oak", "shader": "Lit", "blocked_overrides": [ "shininess" ],
+			"textures": { "albedo_map": "../textures/wood.png" } })";
+	scan();
+
+	ASSERT_TRUE(registry.rename("textures/wood.png", "oak_wood", result, error)) << error;
+
+	EXPECT_EQ(texture_of("materials/oak.material.json", "albedo_map"), "textures/oak_wood.png");
+	std::string error_text;
+	const auto  descriptor = Material_Library::parse_descriptor(read_text("materials/oak.material.json"), root / "materials", error_text);
+	ASSERT_TRUE(descriptor.has_value()) << error_text;
+	EXPECT_EQ(descriptor->blocked_overrides, std::set<std::string>{ "shininess" });
 }
 
 TEST_F(AssetReferencesTest, RenamingATextureUpdatesTheMaterialsThatUseIt)

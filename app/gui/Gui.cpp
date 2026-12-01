@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits> // for std::numeric_limits
+#include <set>
 #include <string>
 #include <sstream>
 #include <variant>
@@ -2017,6 +2018,18 @@ void GUI::draw_material_parameter_controls(Material& material)
 	if (all_parameters.empty())
 		ImGui::TextDisabled("The shader has no material parameters.");
 
+	// the check box of a parameter: when it is unchecked, the material blocks the overrides of the parameter by objects
+	const auto draw_override_check_box = [this, &material](const std::string& parameter_name) {
+		bool is_allowed = material.is_override_allowed(parameter_name);
+		if (ImGui::Checkbox("Objects Can Override", &is_allowed))
+		{
+			material.set_is_override_allowed(parameter_name, is_allowed);
+			unsaved_materials.insert(&material);
+		}
+		ImGui::SetItemTooltip("When unchecked, objects drawn with this material use its value, not their own");
+		ImGui::Spacing(); // it ends the controls of the parameter, apart from the name of the next one
+	};
+
 	std::string parameter_to_remove;
 	for (auto& [parameter_name, value] : all_parameters)
 	{
@@ -2034,6 +2047,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 				material.set_parameter(parameter_name, value);
 				unsaved_materials.insert(&material);
 			}
+			draw_override_check_box(parameter_name);
 			ImGui::PopID();
 			continue;
 		}
@@ -2063,8 +2077,23 @@ void GUI::draw_material_parameter_controls(Material& material)
 		ImGui::SameLine();
 		if (ImGui::Button("Remove", ImVec2{ BUTTON_WIDTH, 0.0f }))
 			parameter_to_remove = parameter_name;
+		draw_override_check_box(parameter_name);
 		ImGui::PopID();
 	}
+
+	// the blocked names that are parameters of neither the material nor its shader (e.g., a typing mistake in the
+	// descriptor), listed so that they can be allowed again (a copy of the names, since the check boxes change them)
+	const std::set<std::string> blocked_names = material.get_blocked_overrides();
+	for (const auto& parameter_name : blocked_names)
+	{
+		if (all_parameters.contains(parameter_name))
+			continue;
+		ImGui::PushID(parameter_name.c_str());
+		ImGui::TextDisabled("%s (not used by the shader)", parameter_name.c_str());
+		draw_override_check_box(parameter_name);
+		ImGui::PopID();
+	}
+
 	if (!parameter_to_remove.empty())
 	{
 		material.remove_parameter(parameter_to_remove);

@@ -3,8 +3,9 @@
  * This file defines the Material class, which describes how the surface of an object is shaded: the shader
  * program that draws it, the values of the shader's material parameters (e.g., the shininess), and the textures
  * of its texture slots (e.g., the albedo map). Materials are assets, shared by every object that uses them,
- * and objects can override some parameters for themselves. A material loaded from a descriptor file (or saved
- * to one) remembers its file, so that it can be saved again or reloaded (see Material_Library).
+ * and objects can override parameters for themselves, except the ones that the material blocks. A material loaded
+ * from a descriptor file (or saved to one) remembers its file, so that it can be saved again or reloaded (see
+ * Material_Library).
  */
 
 #pragma once
@@ -12,6 +13,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -79,8 +81,13 @@ public:
 	// again, so they would otherwise keep the values of the previous material drawn with the same shader)
 	void apply() const;
 	// Sets the given parameters as uniforms of the material's shader (which must be in use), e.g., the parameters
-	// that an object overrides, after applying the material
+	// that an object overrides and the material allows (see get_allowed_overrides), after applying the material
 	void apply(const Material_Parameters& parameters) const;
+	// Returns true if an object can override the parameter with the given name, i.e., if the material does not block it
+	bool is_override_allowed(const std::string& parameter_name) const { return !blocked_overrides.contains(parameter_name); }
+	// Returns the overrides, among the given ones (e.g., those of an object drawn with the material), of the parameters
+	// that the material does not block. The others are left out, so that the object is drawn with the material's values
+	Material_Parameters get_allowed_overrides(const Material_Parameters& overrides) const;
 
 	// Getters
 	const std::string&             get_name() const { return name; }
@@ -90,6 +97,7 @@ public:
 	const std::shared_ptr<Shader>& get_shader() const { return shader; }
 	const Material_Parameters&     get_parameters() const { return parameters; }
 	const Material_Textures&       get_textures() const { return textures; }
+	const std::set<std::string>&   get_blocked_overrides() const { return blocked_overrides; }
 	bool                           get_supports_instancing() const { return supports_instancing; }
 
 	// Setters
@@ -100,6 +108,16 @@ public:
 	void remove_parameter(const std::string& parameter_name) { parameters.erase(parameter_name); }
 	void set_texture(const std::string& slot, const std::shared_ptr<Texture>& texture) { textures[slot] = texture; }
 	void remove_texture(const std::string& slot) { textures.erase(slot); }
+	// sets the names of the parameters that objects cannot override (replacing the previous ones)
+	void set_blocked_overrides(const std::set<std::string>& parameter_names) { blocked_overrides = parameter_names; }
+	// blocks or allows the override of one parameter by objects (every parameter is allowed until it is blocked)
+	void set_is_override_allowed(const std::string& parameter_name, bool is_allowed)
+	{
+		if (is_allowed)
+			blocked_overrides.erase(parameter_name);
+		else
+			blocked_overrides.insert(parameter_name);
+	}
 	// sets the environment map of the material, and the resolution of the faces of its dynamic cubemaps. Returns false
 	// (keeping the current values) if the resolution is outside [MIN_ENVIRONMENT_RESOLUTION, MAX_ENVIRONMENT_RESOLUTION]
 	bool set_environment(Environment_Mode mode, unsigned int resolution = DEFAULT_ENVIRONMENT_RESOLUTION)
@@ -119,6 +137,7 @@ private:
 	std::shared_ptr<Shader> shader;              // shader program that draws the material
 	Material_Parameters     parameters;          // values of the material parameters
 	Material_Textures       textures;            // textures of the material, by texture slot
+	std::set<std::string>   blocked_overrides;   // parameters that objects cannot override
 	bool                    supports_instancing; // whether the shader supports instanced rendering
 	Environment_Mode        environment_mode{ Environment_Mode::NONE };               // environment map of the shader
 	unsigned int            environment_resolution{ DEFAULT_ENVIRONMENT_RESOLUTION }; // resolution of dynamic cubemaps
