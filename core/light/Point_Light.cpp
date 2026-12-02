@@ -67,7 +67,6 @@ void Point_Light::create_gizmo()
 		name + " Gizmo", // set the gizmo's name based on the light's name
 		decahedron_vertices_vector,
 		decahedron_indices_vector,
-		glm::vec4(diffuse, 1.0f),            // set the color of the gizmo to the light's diffuse color
 		position,                            // set the position of the gizmo to the light's position
 		glm::quat{ 1.0f, 0.0f, 0.0f, 0.0f }, // set the orientation of the gizmo to identity quaternion
 		gizmo_scale                          // set the scale of the gizmo (GIZMO_SCALE unless set_gizmo_scale changed it)

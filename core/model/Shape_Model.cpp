@@ -2,7 +2,7 @@
  * Shape_Model.cpp
  * This file implements the Shape_Model class (a derived class of Model),
  * which is used to create and draw geometric shapes from vertex, normal, texture coordinate,
- * and index data (its textures, if any, belong to its material).
+ * and index data (its color and its textures, if any, belong to its material).
  */
 
 #include "Shape_Model.h"
@@ -13,7 +13,6 @@ Shape_Model::Shape_Model(
 	const std::string&         name,
 	const std::vector<GLfloat> vertices,
 	const std::vector<GLuint>  indices,
-	const glm::vec4            albedo,
 	const glm::vec3            position,
 	const glm::quat            rotation,
 	const glm::vec3            scale,
@@ -22,7 +21,6 @@ Shape_Model::Shape_Model(
 	Model(
 		name,
 		Node_Type::SHAPE_MODEL, // set the model type to SHAPE_MODEL
-		albedo,
 		position,
 		rotation,
 		scale,
@@ -40,7 +38,6 @@ Shape_Model::Shape_Model(
 	const std::vector<GLfloat> normals,
 	const std::vector<GLfloat> tex_coords,
 	const std::vector<GLuint>  indices,
-	const glm::vec4            albedo,
 	const glm::vec3            position,
 	const glm::quat            rotation,
 	const glm::vec3            scale,
@@ -49,7 +46,6 @@ Shape_Model::Shape_Model(
 	Model(
 		name,
 		Node_Type::SHAPE_MODEL, // set the model type to SHAPE_MODEL
-		albedo,
 		position,
 		rotation,
 		scale,
@@ -67,7 +63,6 @@ Shape_Model::Shape_Model(
 	const GLuint       n_vertices,
 	const GLuint*      indices,
 	const GLuint       n_indices,
-	const glm::vec4    albedo,
 	const glm::vec3    position,
 	const glm::quat    rotation,
 	const glm::vec3    scale,
@@ -76,7 +71,6 @@ Shape_Model::Shape_Model(
 	Model(
 		name,
 		Node_Type::SHAPE_MODEL, // set the model type to SHAPE_MODEL
-		albedo,
 		position,
 		rotation,
 		scale,
@@ -99,7 +93,6 @@ Shape_Model::Shape_Model(
 	const GLuint       n_vertices,
 	const GLuint*      indices,
 	const GLuint       n_indices,
-	const glm::vec4    albedo,
 	const glm::vec3    position,
 	const glm::quat    rotation,
 	const glm::vec3    scale,
@@ -108,7 +101,6 @@ Shape_Model::Shape_Model(
 	Model(
 		name,
 		Node_Type::SHAPE_MODEL, // set the model type to SHAPE_MODEL
-		albedo,
 		position,
 		rotation,
 		scale,

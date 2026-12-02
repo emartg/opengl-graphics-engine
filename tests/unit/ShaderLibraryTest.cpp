@@ -213,6 +213,24 @@ TEST(ShaderLibraryTest, FindsNoDescriptorFilesInAMissingDirectory)
 
 // Engine Shaders
 // --------------
+TEST(ShaderLibraryTest, TheEngineMaterialShadersDefaultToAnOpaqueWhite)
+{
+	for (const char* file_name : { "lit.shader.json", "reflective.shader.json", "refractive.shader.json" })
+	{
+		const fs::path    file = fs::path{ ENGINE_UNIT_TESTS_RESOURCES_DIR } / "shaders" / file_name;
+		std::ifstream     stream{ file };
+		std::stringstream text;
+		text << stream.rdbuf();
+
+		std::string error;
+		const auto  descriptor = Shader_Library::parse_descriptor(text.str(), file.parent_path(), error);
+
+		ASSERT_TRUE(descriptor.has_value()) << file << ": " << error;
+		EXPECT_EQ(descriptor->parameter_defaults, (Material_Parameters{ { "color", glm::vec3{ 1.0f } }, { "opacity", 1.0f } }))
+			<< file_name;
+	}
+}
+
 TEST(ShaderLibraryTest, TheEngineShaderDescriptorsAreValidAndTheirFilesExist)
 {
 	const fs::path shaders_dir = fs::path{ ENGINE_UNIT_TESTS_RESOURCES_DIR } / "shaders";

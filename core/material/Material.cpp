@@ -3,9 +3,9 @@
  * This file implements the Material class, which describes how the surface of an object is shaded: the shader
  * program that draws it, the values of the shader's material parameters (e.g., the shininess), and the textures
  * of its texture slots (e.g., the albedo map). Materials are assets, shared by every object that uses them,
- * and objects can override parameters for themselves, except the ones that the material blocks. A material loaded
- * from a descriptor file (or saved to one) remembers its file, so that it can be saved again or reloaded (see
- * Material_Library).
+ * and objects can override parameters for themselves, except the ones that the material blocks. The color and the
+ * opacity of what a material draws are two of its parameters. A material loaded from a descriptor file (or saved to
+ * one) remembers its file, so that it can be saved again or reloaded (see Material_Library).
  */
 
 #include "Material.h"
@@ -14,6 +14,7 @@
 #include "../texture/Texture.h"
 #include "../utils/string/String_Utils.h"
 
+#include <algorithm>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -34,6 +35,14 @@ namespace
 			case GL_FLOAT_VEC4: return Material_Value{ glm::vec4{ 0.0f } };
 			default: return std::nullopt;
 		}
+	}
+
+	// Returns true if a value can be set to a material parameter of the given OpenGL type. Types that a material
+	// parameter cannot have are not checked
+	bool has_parameter_type(const Material_Value& value, GLenum type)
+	{
+		const auto zero_value = get_zero_value(type);
+		return !zero_value || zero_value->index() == value.index();
 	}
 
 	// Returns the default value of a material parameter of the given OpenGL type: the one that is given for its name, if
@@ -118,8 +127,11 @@ void Material::apply() const
 	for (const auto& [uniform_name, type] : shader->get_uniforms())
 	{
 		const std::string parameter_name = get_parameter_name(uniform_name, slots);
-		if (parameter_name.empty() || parameters.contains(parameter_name))
+		if (parameter_name.empty())
 			continue;
+		const auto parameter = parameters.find(parameter_name);
+		if (parameter != parameters.end() && has_parameter_type(parameter->second, type))
+			continue; // already set with the material's value
 		if (const auto default_value = get_default_value(parameter_name, type, shader->get_parameter_defaults()))
 			set_uniform(uniform_name, *default_value);
 	}
@@ -149,7 +161,16 @@ void Material::apply(const Material_Parameters& parameters) const
 	if (!shader)
 		return;
 
-	for (const auto& [parameter_name, value] : parameters) set_uniform(UNIFORM_PREFIX + parameter_name, value);
+	const auto& uniforms = shader->get_uniforms();
+	for (const auto& [parameter_name, value] : parameters)
+	{
+		const std::string uniform_name = UNIFORM_PREFIX + parameter_name;
+		// OpenGL would refuse a value of another type, and the uniform would keep the value of the previous draw call
+		const auto uniform = uniforms.find(uniform_name);
+		if (uniform != uniforms.end() && !has_parameter_type(value, uniform->second))
+			continue;
+		set_uniform(uniform_name, value);
+	}
 }
 
 Material_Parameters Material::get_allowed_overrides(const Material_Parameters& overrides) const
@@ -159,8 +180,46 @@ Material_Parameters Material::get_allowed_overrides(const Material_Parameters& o
 	return allowed_overrides;
 }
 
+glm::vec3 Material::get_color(const Material_Parameters& overrides) const
+{
+	return get_value_in_effect(COLOR_PARAMETER, overrides, glm::vec3{ 1.0f });
+}
+
+float Material::get_opacity(const Material_Parameters& overrides) const
+{
+	return get_value_in_effect(OPACITY_PARAMETER, overrides, 1.0f);
+}
+
+bool Material::can_instance_overrides(const Material_Parameters& overrides) const
+{
+	return std::all_of(overrides.begin(), overrides.end(), [this](const auto& override_entry) {
+		const std::string& parameter_name = override_entry.first;
+		return parameter_name == COLOR_PARAMETER || parameter_name == OPACITY_PARAMETER || !is_override_allowed(parameter_name);
+	});
+}
+
 // Private Methods
 // ---------------
+template<typename Type>
+Type Material::get_value_in_effect(const std::string& parameter_name, const Material_Parameters& overrides, const Type& fallback) const
+{
+	// the value of type Type that a set of values has for the parameter, or nullptr
+	const auto find_in = [&parameter_name](const Material_Parameters& values) -> const Type* {
+		const auto it = values.find(parameter_name);
+		return it != values.end() ? std::get_if<Type>(&it->second) : nullptr;
+	};
+
+	if (is_override_allowed(parameter_name))
+		if (const Type* value = find_in(overrides))
+			return *value;
+	if (const Type* value = find_in(parameters))
+		return *value;
+	if (shader)
+		if (const Type* value = find_in(shader->get_parameter_defaults()))
+			return *value;
+	return fallback;
+}
+
 void Material::set_uniform(const std::string& uniform_name, const Material_Value& value) const
 {
 	std::visit(

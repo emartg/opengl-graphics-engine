@@ -76,7 +76,6 @@ namespace
 Assimp_Model::Assimp_Model(
 	const std::string& name,
 	const std::string& path,
-	const glm::vec4    albedo,
 	const glm::vec3    position,
 	const glm::quat    rotation,
 	const glm::vec3    scale,
@@ -85,7 +84,6 @@ Assimp_Model::Assimp_Model(
 	Model(
 		name,
 		Node_Type::ASSIMP_MODEL, // set the model type to ASSIMP_MODEL
-		albedo,
 		position,
 		rotation,
 		scale,
@@ -245,18 +243,20 @@ std::shared_ptr<Mesh> Assimp_Model::process_mesh(aiMesh* mesh, const aiScene* sc
 		// unknown texture type (fallback)
 		append(aiTextureType_UNKNOWN, Texture_Type::UNDEFINED);
 
-		// create a material with the maps of the imported material (based on the default material, which provides
-		// the shader and the parameters), and add it to the material library, so that it can also be assigned to
-		// other objects. Without maps, the mesh uses the default material
+		// create a material for the imported material, with its maps if it has any, and add it to the material library,
+		// so that it can also be assigned to other objects. It is based on the default material, which provides the shader
+		// and the parameters, but it is white and opaque, so that the color of the default material does not tint it
 		const Material_Maps maps             = select_material_maps(textures);
 		const auto          default_material = Core::get_instance()->get_material_library()->get(Material_Library::DEFAULT_MATERIAL);
-		if ((maps.albedo_map || maps.metallic_map || maps.opacity_map) && default_material)
+		if (default_material)
 		{
 			auto new_material = std::make_shared<Material>(
 				file_name + ": " + material->GetName().C_Str(),
 				default_material->get_shader(),
 				default_material->get_parameters(),
 				default_material->get_supports_instancing());
+			new_material->set_parameter(Material::COLOR_PARAMETER, glm::vec3{ 1.0f });
+			new_material->set_parameter(Material::OPACITY_PARAMETER, 1.0f);
 			if (maps.albedo_map)
 				new_material->set_texture("albedo_map", maps.albedo_map);
 			if (maps.metallic_map)

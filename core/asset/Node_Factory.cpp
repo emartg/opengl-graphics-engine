@@ -140,7 +140,8 @@ std::optional<Shape_Descriptor> Node_Factory::parse_shape_descriptor(const std::
 		descriptor.size = is_plane ? glm::vec3{ numbers.x, 0.0f, numbers.y } : glm::vec3{ numbers };
 	}
 
-	// optional field: the color (RGB, or RGBA whose alpha is the opacity), each component from 0 to 1
+	// optional field: the color (RGB, or RGBA whose alpha is the opacity), each component from 0 to 1, which the node
+	// overrides (an RGB color leaves the opacity to the material)
 	if (json.contains("color"))
 	{
 		glm::vec4   numbers;
@@ -151,7 +152,9 @@ std::optional<Shape_Descriptor> Node_Factory::parse_shape_descriptor(const std::
 			error = "The field \"color\" must be an array of 3 or 4 numbers from 0 to 1";
 			return std::nullopt;
 		}
-		descriptor.color = glm::vec4{ glm::vec3{ numbers }, length == 4 ? numbers.w : 1.0f };
+		descriptor.color = glm::vec3{ numbers };
+		if (length == 4)
+			descriptor.opacity = numbers.w;
 	}
 
 	// optional field: whether both faces are drawn (a plane is seen from both sides unless it says otherwise)
@@ -311,11 +314,14 @@ Node_Factory::create_shape(const Shape_Descriptor& descriptor, const glm::vec3& 
 		descriptor.name,
 		is_plane ? plane_vertices_vector : cube_vertices_vector,
 		is_plane ? plane_indices_vector : cube_indices_vector,
-		descriptor.color,
 		position,
 		glm::quat{ 1.0f, 0.0f, 0.0f, 0.0f },
 		get_shape_scale(descriptor, units_per_metre));
 	shape->set_is_two_sided(descriptor.is_two_sided);
+	if (descriptor.color)
+		shape->set_material_override(Material::COLOR_PARAMETER, *descriptor.color);
+	if (descriptor.opacity)
+		shape->set_material_override(Material::OPACITY_PARAMETER, *descriptor.opacity);
 
 	// the identifier of the node is part of its name, as for every node that the user creates
 	shape->set_name(String_Utils::generate_id_prefixed_name(shape));

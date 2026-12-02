@@ -59,15 +59,14 @@ public:
 	// Constructors
 	// ------------
 	// This constructor initializes the node with a unique id, a name, a node type,
-	// and a series of attributes defining its transform and appearance whose values
-	// are set to defaults if not specified.
+	// and a series of attributes defining its transform whose values are set to defaults
+	// if not specified.
 	// The id is based on a static counter that increments each time a new node is created.
 	// It is pre-incremented to ensure the first node has id 1, not 0 (since 0 is reserved
 	// as a sentinel value for undefined nodes, e.g., when no nodes are selected)
 	Node(
 		const std::string& name,
 		const Node_Type    type          = Node_Type::UNDEFINED,
-		const glm::vec4    albedo        = ALBEDO,
 		const glm::vec3    position      = POSITION,
 		const glm::quat    rotation      = ROTATION,
 		const glm::vec3    scale         = SCALE,
@@ -79,7 +78,6 @@ public:
 		id{ ++node_count },
 		name{ name },
 		type{ type },
-		albedo{ albedo },
 		position{ position },
 		rotation{ rotation },
 		scale{ scale },
@@ -91,6 +89,12 @@ public:
 		can_be_parent{ can_be_parent },
 		children{} // initialize children vector as empty
 	{}
+
+	// A node has no color of its own: its material gives it its color and its opacity, which it can override (see
+	// set_material_override). This constructor took a color after the type before; a color left there would now be
+	// read as the position without a message (GLM converts a vec4 to a vec3), so this overload refuses it
+	template<typename... Arguments>
+	Node(const std::string& name, const Node_Type type, const glm::vec4& color, Arguments&&...) = delete;
 
 	// Virtual destructor
 	// ------------------
@@ -129,7 +133,6 @@ public:
 	void set_name(const std::string& name) { this->name = name; }
 	void set_type(const Node_Type& type) { this->type = type; }
 
-	const glm::vec4&  get_albedo() const { return albedo; }
 	const glm::vec3&  get_position() const { return position; }
 	const glm::quat&  get_rotation() const { return rotation; }
 	const glm::vec3   get_rotation_in_euler_angles() const; // returns the rotation as Euler angles in degrees
@@ -144,7 +147,6 @@ public:
 	bool              get_is_selectable() const { return is_selectable; }
 	bool              get_can_be_parent() const { return can_be_parent; }
 
-	void set_albedo(const glm::vec4& albedo) { this->albedo = albedo; }
 	void set_position(const glm::vec3& position) { this->position = position; }
 	void set_rotation(const glm::quat& rotation);                            // sets the rotation and updates the fwd vtr accordingly
 	void set_rotation_in_euler_angles(const glm::vec3 euler_angles_degrees); // from Euler angles in degrees
@@ -195,7 +197,8 @@ public:
 	const std::shared_ptr<Material>& get_material() const { return material; }
 	void                             set_material(const std::shared_ptr<Material>& material) { this->material = material; }
 
-	// Gets and sets the material parameters that the node overrides for itself (applied after its material's). A
+	// Gets and sets the material parameters that the node overrides for itself (applied after its material's), e.g.,
+	// its color and its opacity (Material::COLOR_PARAMETER, a vec3, and Material::OPACITY_PARAMETER, a float). A
 	// material that blocks one of them draws the node with its own value, and the node keeps the override, which applies
 	// again with a material that allows it (see Material::is_override_allowed)
 	const Material_Parameters& get_material_overrides() const { return material_overrides; }
@@ -252,7 +255,6 @@ protected:
 	glm::vec3 mesh_forward; // original forward vector of the mesh
 
 	// appearance attributes
-	glm::vec4                 albedo;             // albedo color of the node (its alpha is its opacity)
 	std::shared_ptr<Material> material;           // material of the node (nullptr: default material of its type)
 	Material_Parameters       material_overrides; // material parameters overridden by the node
 
@@ -276,7 +278,6 @@ protected:
 	// Static Protected Attributes
 	// ---------------------------
 	// default values for node attributes
-	static constexpr glm::vec4 ALBEDO{ 0.8f, 0.8f, 0.8f, 1.0f };
 	static constexpr glm::vec3 POSITION{ 0.0f, 0.0f, 0.0f };
 	static constexpr glm::quat ROTATION{ 1.0f, 0.0f, 0.0f, 0.0f };
 	static constexpr glm::vec3 SCALE{ 1.0f, 1.0f, 1.0f };

@@ -18,6 +18,7 @@
 #include "core/light/Spotlight.h"
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
+#include "core/material/Material.h"
 #include "core/material/Material_Library.h"
 #include "core/model/Assimp_Model.h"
 #include "core/model/Model.h"
@@ -99,7 +100,6 @@ void setup_test_scene_reflective_1(Core* engine)
 		"Reflective Plane",
 		plane_vertices_vector,
 		plane_indices_vector,
-		glm::vec4{ 1.0f },                                       // albedo (overridden - white to ensure full reflection)
 		glm::vec3{ 0.0f, -0.5f, 0.0f },                          // position (overridden)
 		glm::quat(glm::radians(glm::vec3{ 0.0f, 45.0f, 0.0f })), // rotation (overridden)
 		glm::vec3{ 5.8f }                                        // scale (overridden)
@@ -121,7 +121,6 @@ void setup_test_scene_reflective_1(Core* engine)
 		auto model = std::make_shared<Assimp_Model>(
 			"Teapot",
 			model_file_path,                                         // model file path
-			glm::vec4{ 1.0f, 1.0f, 1.0f, 1.0f },                     // albedo (default)
 			glm::vec3{ -3.25f, 0.95f, -3.25f },                      // position (overridden)
 			glm::quat(glm::radians(glm::vec3{ 0.0f, 85.0f, 0.0f })), // rotation (overridden)
 			glm::vec3{ 0.2f }                                        // scale (overridden)
@@ -233,7 +232,6 @@ void setup_test_scene_reflective_2(Core* engine)
 		"Reflective Plane",
 		plane_vertices_vector,
 		plane_indices_vector,
-		glm::vec4{ 1.0f },                                       // albedo (overridden - white to ensure full reflection)
 		glm::vec3{ 0.0f, -0.5f, 0.0f },                          // position (overridden)
 		glm::quat(glm::radians(glm::vec3{ 0.0f, 45.0f, 0.0f })), // rotation (overridden)
 		glm::vec3{ 5.8f }                                        // scale (overridden)
@@ -256,7 +254,6 @@ void setup_test_scene_reflective_2(Core* engine)
 		auto model = std::make_shared<Assimp_Model>(
 			"Reflective Teapot",
 			model_file_path,                                         // model file path
-			glm::vec4{ 1.0f, 1.0f, 1.0f, 1.0f },                     // albedo (default)
 			glm::vec3{ -3.25f, 0.95f, -3.25f },                      // position (overridden)
 			glm::quat(glm::radians(glm::vec3{ 0.0f, 85.0f, 0.0f })), // rotation (overridden)
 			glm::vec3{ 0.2f }                                        // scale (overridden)
@@ -372,7 +369,6 @@ void setup_test_scene_refractive_1(Core* engine)
 		"Refractive Cube",
 		cube_vertices_vector,
 		cube_indices_vector,
-		glm::vec4{ 0.8f, 0.8f, 0.8f, 1.0f },                      // albedo (default)
 		glm::vec3{ 0.15f, 1.5f, 2.5f },                           // position (overridden)
 		glm::quat(glm::radians(glm::vec3{ -90.0f, 0.0f, 0.0f })), // rotation (overridden)
 		glm::vec3{ 5.0f, 0.1f, 5.0f }                             // scale (overridden)
@@ -381,6 +377,8 @@ void setup_test_scene_refractive_1(Core* engine)
 	refractive_cube->set_name(String_Utils::generate_id_prefixed_name(refractive_cube));
 	// give the refractive cube a refractive material, which captures its environment map every frame
 	refractive_cube->set_material(engine->get_material_library()->get("Dynamic Glass"));
+	// tint the refraction of the cube a little grey (the color of the material is white)
+	refractive_cube->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.8f });
 	// add the refractive cube to the node manager
 	node_manager->add_node(refractive_cube);
 
@@ -392,7 +390,6 @@ void setup_test_scene_refractive_1(Core* engine)
 		auto model = std::make_shared<Assimp_Model>(
 			"Teapot",
 			model_file_path,                                         // model file path
-			glm::vec4{ 1.0f, 1.0f, 1.0f, 1.0f },                     // albedo (default)
 			glm::vec3{ -2.75f, -1.95f, -5.75f },                     // position (overridden)
 			glm::quat(glm::radians(glm::vec3{ 0.0f, 85.0f, 0.0f })), // rotation (overridden)
 			glm::vec3{ 0.3f }                                        // scale (overridden)
@@ -506,7 +503,6 @@ void setup_test_scene_refractive_2(Core* engine)
 		"Refractive Cube",
 		cube_vertices_vector,
 		cube_indices_vector,
-		glm::vec4{ 0.8f, 0.8f, 0.8f, 1.0f },                          // albedo (default)
 		glm::vec3{ -8.4f, 1.5f, -3.95f },                             // position (overridden)
 		glm::quat(glm::radians(glm::vec3{ 90.0f, -80.0f, -179.0f })), // rotation (overridden)
 		glm::vec3{ 5.0f, 0.1f, 5.0f }                                 // scale (overridden)
@@ -515,6 +511,8 @@ void setup_test_scene_refractive_2(Core* engine)
 	refractive_cube->set_name(String_Utils::generate_id_prefixed_name(refractive_cube));
 	// give the refractive cube a refractive material, which captures its environment map every frame
 	refractive_cube->set_material(engine->get_material_library()->get("Dynamic Glass"));
+	// tint the refraction of the cube a little grey (the color of the material is white)
+	refractive_cube->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.8f });
 	// add the refractive cube to the node manager
 	node_manager->add_node(refractive_cube);
 
@@ -527,7 +525,6 @@ void setup_test_scene_refractive_2(Core* engine)
 		auto model = std::make_shared<Assimp_Model>(
 			"Teapot",
 			model_file_path,                                         // model file path
-			glm::vec4{ 1.0f, 1.0f, 1.0f, 1.0f },                     // albedo (default)
 			glm::vec3{ -1.4f, -0.6f, -5.6f },                        // position (overridden)
 			glm::quat(glm::radians(glm::vec3{ 0.0f, 85.0f, 0.0f })), // rotation (overridden)
 			glm::vec3{ 0.6f }                                        // scale (overridden)

@@ -7,16 +7,14 @@ in vec3 v_normal;
 // struct to hold the material parameters (set by the material, see the material descriptor files)
 struct Material
 {
+	vec3 color;				// color, which tints the refraction (an object can override it)
+	float opacity;			// opacity, from 0 to 1 (an object can override it)
 	float refraction_ratio;	// ratio of the indices of refraction (eta_i / eta_t, e.g., 1.00 / 1.52 from air to glass)
 };
 
 uniform Material u_material;			// material parameters struct
 uniform mat3 u_inv_view_rot;			// inverse of the rotation part of the view matrix
 uniform samplerCube u_environment_map;	// environment map (the skybox or a dynamic cubemap, set by the renderer)
-
-// albedo color of the object (set by the renderer for each object): its RGB components tint the refraction,
-// and its alpha component is the opacity of the object
-uniform vec4 u_object_albedo;
 
 void main()
 {
@@ -27,6 +25,6 @@ void main()
 	// transform the view-space refraction vector to world space for cubemap sampling
 	vec3 refraction_world	= u_inv_view_rot * refraction_view;
 
-	// sample the environment map in the refracted direction, tinted by the color of the object
-	FragColor				= vec4(texture(u_environment_map, refraction_world).rgb * u_object_albedo.rgb, u_object_albedo.a);
+	// sample the environment map in the refracted direction, tinted by the color
+	FragColor				= vec4(texture(u_environment_map, refraction_world).rgb * u_material.color, u_material.opacity);
 }

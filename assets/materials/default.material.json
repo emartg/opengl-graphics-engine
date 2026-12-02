@@ -3,6 +3,11 @@
   "shader": "Lit Shader",
   "instancing": true,
   "parameters": {
+    "color": [
+      0.8,
+      0.8,
+      0.8
+    ],
     "shininess": 32.0
   }
 }

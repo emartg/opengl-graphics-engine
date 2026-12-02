@@ -357,7 +357,7 @@ void Renderer::render_scene()
 	transparent_nodes.reserve(drawable_nodes.size());
 	for (const auto& node : drawable_nodes)
 	{
-		if (node->get_albedo().a < 1.0f) // if the node has alpha less than 1, consider it transparent
+		if (is_transparent(*node)) // a node drawn with an opacity below 1
 			transparent_nodes.push_back(node);
 		else // otherwise, consider it opaque
 			opaque_nodes.push_back(node);
@@ -529,8 +529,9 @@ void Renderer::render_node(const std::shared_ptr<Node>& node)
 		case Gizmo_Type::SPOTLIGHT:
 		{
 			single_albedo_shader->use();
-			// set the color of the gizmo shape based on the node's albedo
-			single_albedo_shader->set_vec3("u_albedo", node->get_albedo());
+			// a gizmo has the color of its light (white without one)
+			const auto light = std::dynamic_pointer_cast<Light>(node->get_parent());
+			single_albedo_shader->set_vec3("u_albedo", light ? light->get_diffuse() : glm::vec3{ 1.0f });
 			single_albedo_shader->set_mat4("u_model", node->get_world_model_matrix());
 
 			glPolygonMode(GL_FRONT_AND_BACK, GL_LINE); // line mode for light gizmos
@@ -558,6 +559,21 @@ std::shared_ptr<Material> Renderer::get_mesh_material(const Node& node, const Me
 	return Core::get_instance()->get_material_library()->get(Material_Library::DEFAULT_MATERIAL);
 }
 
+bool Renderer::is_transparent(const Node& node) const
+{
+	if (node.get_gizmo_type() != Gizmo_Type::NONE)
+		return false; // gizmos are drawn opaque, in the color of their light
+	for (const auto& mesh : node.get_meshes())
+	{
+		if (!mesh)
+			continue;
+		const auto material = get_mesh_material(node, *mesh);
+		if (material && material->get_opacity(node.get_material_overrides()) < 1.0f)
+			return true;
+	}
+	return false;
+}
+
 std::shared_ptr<Shader> Renderer::bind_material(const Material& material, const Node& node) const
 {
 	if (!material.get_shader())
@@ -567,7 +583,7 @@ std::shared_ptr<Shader> Renderer::bind_material(const Material& material, const 
 	}
 
 	// use the material's shader, and set the material parameters and textures, the parameters that the node
-	// overrides, the albedo color of the node (whose alpha is its opacity), and its world model matrix
+	// overrides, and the node's world model matrix
 	const auto& shader = material.get_shader();
 	shader->use();
 	material.apply();
@@ -575,7 +591,6 @@ std::shared_ptr<Shader> Renderer::bind_material(const Material& material, const 
 	// node can be drawn with several materials, and its material can change
 	if (!node.get_material_overrides().empty())
 		material.apply(material.get_allowed_overrides(node.get_material_overrides()));
-	shader->set_vec4("u_object_albedo", node.get_albedo());
 	shader->set_mat4("u_model", node.get_world_model_matrix());
 	if (material.get_environment_mode() != Environment_Mode::NONE)
 		bind_environment_map(material, node, *shader);
@@ -749,8 +764,8 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 	// per-instance data of a node drawn with instancing (read by the material's shader as vertex attributes)
 	struct Instance_Data
 	{
-		glm::mat4 model;  // world model matrix (attribute locations 3 to 6)
-		glm::vec4 albedo; // albedo color (attribute location 7)
+		glm::mat4 model; // world model matrix (attribute locations 3 to 6)
+		glm::vec4 color; // color, and the opacity in the alpha component (attribute location 7)
 	};
 
 	// group of nodes sharing a geometry and a material
@@ -761,8 +776,8 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 		std::vector<std::shared_ptr<Node>> nodes;
 	};
 
-	// group the nodes that can be drawn with instancing (those whose material supports it, without overridden
-	// parameters, untextured, single-sided, and with a single mesh) by geometry and material (in order of first
+	// group the nodes that can be drawn with instancing (those whose material supports it, with no overrides other than
+	// those that each instance carries, single-sided, and with a single mesh) by geometry and material (in order of first
 	// appearance), and render every other node (and every node, if instancing is disabled) one by one
 	std::vector<Instance_Group>                                 groups;
 	std::map<std::pair<Mesh_Geometry*, Material*>, std::size_t> group_indices; // index of each group
@@ -772,7 +787,8 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 		const bool  has_single_mesh = meshes.size() == 1 && meshes[0] && meshes[0]->get_geometry();
 		const auto  material        = has_single_mesh ? get_mesh_material(*node, *meshes[0]) : nullptr;
 		const bool  is_instanceable = is_instancing_enabled && material && material->get_supports_instancing() &&
-			node->get_material_overrides().empty() && node->get_gizmo_type() == Gizmo_Type::NONE && !node->get_is_two_sided();
+			material->can_instance_overrides(node->get_material_overrides()) && node->get_gizmo_type() == Gizmo_Type::NONE &&
+			!node->get_is_two_sided();
 		if (!is_instanceable)
 		{
 			render_node(node);
@@ -798,7 +814,13 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 		// gather the per-instance data of the group
 		std::vector<Instance_Data> instances;
 		instances.reserve(group.nodes.size());
-		for (const auto& node : group.nodes) instances.push_back(Instance_Data{ node->get_world_model_matrix(), node->get_albedo() });
+		for (const auto& node : group.nodes)
+		{
+			const auto& overrides = node->get_material_overrides();
+			instances.push_back(
+				Instance_Data{ node->get_world_model_matrix(),
+							   glm::vec4{ group.material->get_color(overrides), group.material->get_opacity(overrides) } });
+		}
 
 		// upload the per-instance data (the buffer is created on first use, and its storage is reallocated every
 		// time, so that the driver does not have to wait for the previous draw calls that read it)
@@ -824,7 +846,7 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 			glVertexAttribDivisor(location, 1);
 		}
 		glEnableVertexAttribArray(7);
-		glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, sizeof(Instance_Data), (void*)offsetof(Instance_Data, albedo));
+		glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, sizeof(Instance_Data), (void*)offsetof(Instance_Data, color));
 		glVertexAttribDivisor(7, 1);
 
 		// draw all the instances with a single draw call

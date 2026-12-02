@@ -19,6 +19,7 @@
 #include "core/Node.h"
 #include "core/material/Material.h"
 #include "core/material/Material_Library.h"
+#include "core/renderer/Renderer.h"
 #include "core/shader/Shader_Library.h"
 #include "core/model/Assimp_Model.h"
 #include "core/texture/Texture.h"
@@ -1358,7 +1359,7 @@ std::string Assets_Window::describe_drop_surface(double framebuffer_x, double fr
 
 	const auto                  core = Core::get_instance();
 	const std::shared_ptr<Node> node = core->find_node_at(framebuffer_x, framebuffer_y);
-	if (node && node->get_albedo().a >= 1.0f) // a transparent node can be in front of the surface that the point is on
+	if (node && !core->get_renderer()->is_transparent(*node)) // a transparent node can be in front of the surface of the point
 	{
 		const Bounding_Box box{ node->get_world_bounding_box() };
 		if (box.is_valid())

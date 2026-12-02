@@ -3,9 +3,9 @@
  * This file defines the Material class, which describes how the surface of an object is shaded: the shader
  * program that draws it, the values of the shader's material parameters (e.g., the shininess), and the textures
  * of its texture slots (e.g., the albedo map). Materials are assets, shared by every object that uses them,
- * and objects can override parameters for themselves, except the ones that the material blocks. A material loaded
- * from a descriptor file (or saved to one) remembers its file, so that it can be saved again or reloaded (see
- * Material_Library).
+ * and objects can override parameters for themselves, except the ones that the material blocks. The color and the
+ * opacity of what a material draws are two of its parameters. A material loaded from a descriptor file (or saved to
+ * one) remembers its file, so that it can be saved again or reloaded (see Material_Library).
  */
 
 #pragma once
@@ -47,6 +47,11 @@ public:
 	// ----------------
 	// prefix of the uniforms that receive the material parameters (the members of the shader's u_material struct)
 	static constexpr const char* UNIFORM_PREFIX{ "u_material." };
+	// names of the parameters that give the color (a vec3) and the opacity (a float, from 0 to 1) of what a material
+	// draws, which the engine's material shaders declare. Objects override them like any other parameter, and the
+	// renderer reads their values to draw the transparent objects apart and to draw objects with instancing
+	static constexpr const char* COLOR_PARAMETER{ "color" };
+	static constexpr const char* OPACITY_PARAMETER{ "opacity" };
 	// default, minimum, and maximum resolution of the faces of the dynamic environment cubemaps
 	static constexpr unsigned int DEFAULT_ENVIRONMENT_RESOLUTION{ 512 };
 	static constexpr unsigned int MIN_ENVIRONMENT_RESOLUTION{ 16 };
@@ -55,7 +60,8 @@ public:
 	// Constructors
 	// ------------
 	// Creates a material with a name, the shader that draws it, its parameters, and whether its shader supports
-	// instanced rendering (drawing many objects with one draw call, with per-instance model matrices and colors)
+	// instanced rendering (drawing many objects with one draw call, with per-instance model matrices, colors, and
+	// opacities)
 	Material(
 		const std::string&         name,
 		std::shared_ptr<Shader>    shader,
@@ -81,18 +87,30 @@ public:
 	// Sets every parameter of the material as a uniform of its shader (which must be in use), and binds the textures
 	// of the shader's texture slots: the slot i uses the texture unit i (set as u_material.<slot>), and the boolean
 	// u_material.has_<slot> tells the shader whether the material has a texture for it. The parameters of the shader
-	// that the material does not have are set to their default values, the shader's or else zero (uniforms keep their
-	// values until they are set again, so they would otherwise keep the values of the previous material drawn with the
-	// same shader)
+	// that the material does not have (or has with a value of another type) are set to their default values, the
+	// shader's or else zero (uniforms keep their values until they are set again, so they would otherwise keep the
+	// values of the previous material drawn with the same shader)
 	void apply() const;
 	// Sets the given parameters as uniforms of the material's shader (which must be in use), e.g., the parameters
-	// that an object overrides and the material allows (see get_allowed_overrides), after applying the material
+	// that an object overrides and the material allows (see get_allowed_overrides), after applying the material. A
+	// value of another type than its parameter's is passed over
 	void apply(const Material_Parameters& parameters) const;
 	// Returns true if an object can override the parameter with the given name, i.e., if the material does not block it
 	bool is_override_allowed(const std::string& parameter_name) const { return !blocked_overrides.contains(parameter_name); }
 	// Returns the overrides, among the given ones (e.g., those of an object drawn with the material), of the parameters
 	// that the material does not block. The others are left out, so that the object is drawn with the material's values
 	Material_Parameters get_allowed_overrides(const Material_Parameters& overrides) const;
+	// Returns the color that the material draws an object with, given the parameters that the object overrides: the
+	// object's color if the material allows it, else the material's, else the shader's default, else white. A value
+	// that is not a vec3 is passed over
+	glm::vec3 get_color(const Material_Parameters& overrides = {}) const;
+	// Returns the opacity that the material draws an object with, given the parameters that the object overrides: the
+	// object's opacity if the material allows it, else the material's, else the shader's default, else 1 (opaque). A
+	// value that is not a float is passed over
+	float get_opacity(const Material_Parameters& overrides = {}) const;
+	// Returns true if every override that the material allows, among the given ones, is one that each instance of an
+	// instanced draw call carries (the color and the opacity), so that the object can be drawn with instancing
+	bool can_instance_overrides(const Material_Parameters& overrides) const;
 
 	// Getters
 	const std::string&             get_name() const { return name; }
@@ -151,4 +169,8 @@ private:
 	// ---------------
 	// Sets a uniform of the shader (which must be in use) with the setter of the value's type
 	void set_uniform(const std::string& uniform_name, const Material_Value& value) const;
+	// Returns the value of type Type that is in effect for a parameter (see get_color and get_opacity), or the
+	// fallback if neither an allowed override, the material, nor the shader's defaults give one
+	template<typename Type>
+	Type get_value_in_effect(const std::string& parameter_name, const Material_Parameters& overrides, const Type& fallback) const;
 };

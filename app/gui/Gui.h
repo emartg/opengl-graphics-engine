@@ -159,6 +159,7 @@ private:
 	// speeds of the drag fields: the change for each pixel that the mouse moves (Shift makes a drag 10 times faster and Alt 100 times
 	// slower)
 	static constexpr float POSITION_SPEED{ 0.01f }, ROTATION_SPEED{ 0.5f }, SCALE_SPEED{ 0.002f }, CUTOFF_ANGLES_SPEED{ 0.1f };
+	static constexpr float OPACITY_SPEED{ 0.005f };
 	static constexpr float POSITION_RESET_VALUE{ 0.0f }, ROTATION_RESET_VALUE{ 0.0f }, SCALE_RESET_VALUE{ 1.0f },
 		INNER_CUTOFF_RESET_VALUE{ 12.5f }, OUTER_CUTOFF_RESET_VALUE{ 15.0f };
 
@@ -228,6 +229,10 @@ private:
 	void draw_spotlight_controls(Spotlight* spotlight);
 	// Draws controls for a model
 	void draw_model_controls(Node* model);
+	// Draws the color and the opacity that a shape or an imported model is drawn with, which change the model's own
+	// (its overrides), and a button that removes them. A control is disabled, with the reason, when no material of the
+	// model lets it change the value
+	void draw_model_appearance_controls(Node& model);
 
 	// Draws a pop-up modal window to create a new material with a shader of the shader library
 	void draw_create_material_popup();
@@ -249,13 +254,6 @@ private:
 	bool draw_color_control(
 		const std::string& label,
 		glm::vec3&         color,
-		bool               show_label         = true,
-		float              color_picker_width = ImGui::GetContentRegionAvail().x);
-	// Creates a color picker with sliders for RGBA components
-	// and returns true if the color was changed
-	bool draw_color_control(
-		const std::string& label,
-		glm::vec4&         color,
 		bool               show_label         = true,
 		float              color_picker_width = ImGui::GetContentRegionAvail().x);
 	// Creates a 3-component vector control with a drag field and a reset button for each component (a drag changes the value by
