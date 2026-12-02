@@ -64,12 +64,16 @@ public:
 
 	// Public Static Methods
 	// ---------------------
-	// Returns the material parameters of a shader, each with its zero value (0, false, or a zero vector): the members of
-	// its u_material struct that are floats, booleans, or vectors of floats, except the samplers of its texture slots
-	// and their has_<slot> booleans. They are found from the active uniforms of the shader's program (by name, with
-	// their OpenGL types, see Shader::get_uniforms), so a member that the shader does not use is not a parameter
-	static Material_Parameters
-	get_shader_parameters(const std::map<std::string, unsigned int>& uniforms, const std::vector<std::string>& texture_slots);
+	// Returns the material parameters of a shader, each with its default value: the members of its u_material struct
+	// that are floats, booleans, or vectors of floats, except the samplers of its texture slots and their has_<slot>
+	// booleans. They are found from the active uniforms of the shader's program (by name, with their OpenGL types, see
+	// Shader::get_uniforms), so a member that the shader does not use is not a parameter. The default value of a
+	// parameter is the one that is given for it, if it has the parameter's type (see Shader::get_parameter_defaults),
+	// and otherwise its zero value (0, false, or a zero vector)
+	static Material_Parameters get_shader_parameters(
+		const std::map<std::string, unsigned int>& uniforms,
+		const std::vector<std::string>&            texture_slots,
+		const Material_Parameters&                 parameter_defaults = {});
 	static Material_Parameters get_shader_parameters(const Shader& shader);
 
 	// Public Methods
@@ -77,8 +81,9 @@ public:
 	// Sets every parameter of the material as a uniform of its shader (which must be in use), and binds the textures
 	// of the shader's texture slots: the slot i uses the texture unit i (set as u_material.<slot>), and the boolean
 	// u_material.has_<slot> tells the shader whether the material has a texture for it. The parameters of the shader
-	// that the material does not have are set to their zero values (uniforms keep their values until they are set
-	// again, so they would otherwise keep the values of the previous material drawn with the same shader)
+	// that the material does not have are set to their default values, the shader's or else zero (uniforms keep their
+	// values until they are set again, so they would otherwise keep the values of the previous material drawn with the
+	// same shader)
 	void apply() const;
 	// Sets the given parameters as uniforms of the material's shader (which must be in use), e.g., the parameters
 	// that an object overrides and the material allows (see get_allowed_overrides), after applying the material

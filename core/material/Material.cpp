@@ -36,6 +36,19 @@ namespace
 		}
 	}
 
+	// Returns the default value of a material parameter of the given OpenGL type: the one that is given for its name, if
+	// it has that type, or else its zero value. Returns an empty optional if a material parameter cannot have the type
+	std::optional<Material_Value> get_default_value(const std::string& parameter_name, GLenum type, const Material_Parameters& defaults)
+	{
+		const auto zero_value = get_zero_value(type);
+		if (!zero_value)
+			return std::nullopt;
+		const auto given = defaults.find(parameter_name);
+		if (given != defaults.end() && given->second.index() == zero_value->index())
+			return given->second;
+		return zero_value;
+	}
+
 	// Returns the name of the material parameter that a uniform sets (its member of the u_material struct, e.g.,
 	// "shininess" for "u_material.shininess"), or an empty string if the uniform does not set a material parameter
 	std::string get_parameter_name(const std::string& uniform_name, const std::vector<std::string>& texture_slots)
@@ -70,23 +83,26 @@ Material::Material(
 
 // Public Static Methods
 // ---------------------
-Material_Parameters
-Material::get_shader_parameters(const std::map<std::string, unsigned int>& uniforms, const std::vector<std::string>& texture_slots)
+Material_Parameters Material::get_shader_parameters(
+	const std::map<std::string, unsigned int>& uniforms,
+	const std::vector<std::string>&            texture_slots,
+	const Material_Parameters&                 parameter_defaults)
 {
 	Material_Parameters shader_parameters;
 	for (const auto& [uniform_name, type] : uniforms)
 	{
 		const std::string parameter_name = get_parameter_name(uniform_name, texture_slots);
-		const auto        zero_value     = get_zero_value(type);
-		if (!parameter_name.empty() && zero_value)
-			shader_parameters[parameter_name] = *zero_value;
+		if (parameter_name.empty())
+			continue;
+		if (const auto default_value = get_default_value(parameter_name, type, parameter_defaults))
+			shader_parameters[parameter_name] = *default_value;
 	}
 	return shader_parameters;
 }
 
 Material_Parameters Material::get_shader_parameters(const Shader& shader)
 {
-	return get_shader_parameters(shader.get_uniforms(), shader.get_texture_slots());
+	return get_shader_parameters(shader.get_uniforms(), shader.get_texture_slots(), shader.get_parameter_defaults());
 }
 
 // Public Methods
@@ -98,14 +114,14 @@ void Material::apply() const
 		return;
 	const auto& slots = shader->get_texture_slots();
 
-	// set the parameters of the shader that the material does not have to their zero values
+	// set the parameters of the shader that the material does not have to their default values
 	for (const auto& [uniform_name, type] : shader->get_uniforms())
 	{
 		const std::string parameter_name = get_parameter_name(uniform_name, slots);
 		if (parameter_name.empty() || parameters.contains(parameter_name))
 			continue;
-		if (const auto zero_value = get_zero_value(type))
-			set_uniform(uniform_name, *zero_value);
+		if (const auto default_value = get_default_value(parameter_name, type, shader->get_parameter_defaults()))
+			set_uniform(uniform_name, *default_value);
 	}
 
 	// bind the texture of each texture slot of the shader to the unit of the slot (or no texture, if the material

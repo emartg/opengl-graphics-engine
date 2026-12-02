@@ -13,10 +13,16 @@
  * }
  * A shader whose materials have textures lists its texture slots (optional): "textures": [ "albedo_map" ]. Each
  * slot is a sampler of the shader's u_material struct, with a boolean u_material.has_<slot> that tells the shader
- * whether the material has a texture for it (see Material::apply)
+ * whether the material has a texture for it (see Material::apply).
+ * A shader can also give default values to its material parameters (optional):
+ * "parameter_defaults": { "tint": [ 1.0, 1.0, 1.0 ], "strength": 0.5 }. A material that does not set a parameter is
+ * drawn with its default, or with zero without one. Each name is a member of the shader's u_material struct, and each
+ * value is a number, a boolean, or an array of 2, 3, or 4 numbers, of the type of that member
  */
 
 #pragma once
+
+#include "../material/Material.h"
 
 #include <filesystem>
 #include <memory>
@@ -33,7 +39,8 @@ struct Shader_Descriptor
 	std::filesystem::path    vertex_path;
 	std::filesystem::path    geometry_path; // empty if the program has no geometry stage
 	std::filesystem::path    fragment_path;
-	std::vector<std::string> texture_slots; // names of the texture slots of the shader's materials (if any)
+	std::vector<std::string> texture_slots;      // names of the texture slots of the shader's materials (if any)
+	Material_Parameters      parameter_defaults; // values of the parameters that a material does not set (if any)
 };
 
 class Shader_Library
@@ -61,9 +68,16 @@ public:
 	// Parses the text of a shader descriptor (JSON), resolving the stage files relative to the given base
 	// directory (the directory of the descriptor). Returns the descriptor, or an empty optional (and an error
 	// message) if the text is not valid JSON, lacks a required field ("name", "vertex", and "fragment"), or has
-	// a field of an invalid type
+	// a field of an invalid type (the names of "parameter_defaults" are GLSL identifiers, other than the ones of the
+	// texture slots and their has_<slot> booleans)
 	static std::optional<Shader_Descriptor>
 	parse_descriptor(const std::string& text, const std::filesystem::path& base_dir, std::string& error);
+
+	// Returns a message for each default of a shader that its parameters cannot use, given the parameters in use of
+	// the shader (see Material::get_shader_parameters): a name that is not one of them, or a value of another type.
+	// Those defaults have no effect (a parameter of another type than its default keeps its zero value)
+	static std::vector<std::string>
+	find_unused_defaults(const Material_Parameters& shader_parameters, const Material_Parameters& parameter_defaults);
 
 	// Returns the descriptor files of a directory (not its subdirectories), sorted by file name
 	static std::vector<std::filesystem::path> find_descriptor_files(const std::filesystem::path& dir);

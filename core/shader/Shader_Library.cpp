@@ -9,6 +9,7 @@
 #include "Shader_Library.h"
 
 #include "Shader.h"
+#include "../material/Material_Json.h"
 #include "../utils/string/String_Utils.h"
 
 #include <algorithm>
@@ -92,14 +93,60 @@ Shader_Library::parse_descriptor(const std::string& text, const std::filesystem:
 		}
 	}
 
+	// optional field: the values of the parameters that a material does not set, by name
+	Material_Parameters parameter_defaults;
+	if (json.contains("parameter_defaults"))
+	{
+		if (!json["parameter_defaults"].is_object())
+		{
+			error = "The field \"parameter_defaults\" must be an object with a value for each parameter name";
+			return std::nullopt;
+		}
+		for (const auto& [parameter_name, json_value] : json["parameter_defaults"].items())
+		{
+			// a parameter is a member of the shader's u_material struct, other than the members of the texture slots
+			const bool is_slot_member = std::any_of(texture_slots.begin(), texture_slots.end(), [&parameter_name](const auto& slot) {
+				return parameter_name == slot || parameter_name == "has_" + slot;
+			});
+			if (!String_Utils::is_glsl_identifier(parameter_name) || is_slot_member)
+			{
+				error = "The name \"" + parameter_name + "\" of \"parameter_defaults\" is not the name of a parameter";
+				return std::nullopt;
+			}
+			const auto value = Material_Json::to_material_value(json_value);
+			if (!value)
+			{
+				error = "The default of \"" + parameter_name + "\" must be a number, a boolean, or an array of 2, 3, or 4 numbers";
+				return std::nullopt;
+			}
+			parameter_defaults[parameter_name] = *value;
+		}
+	}
+
 	// resolve the stage files relative to the directory of the descriptor
 	Shader_Descriptor descriptor;
-	descriptor.name          = name;
-	descriptor.vertex_path   = base_dir / vertex_file;
-	descriptor.geometry_path = geometry_file.empty() ? std::filesystem::path{} : base_dir / geometry_file;
-	descriptor.fragment_path = base_dir / fragment_file;
-	descriptor.texture_slots = std::move(texture_slots);
+	descriptor.name               = name;
+	descriptor.vertex_path        = base_dir / vertex_file;
+	descriptor.geometry_path      = geometry_file.empty() ? std::filesystem::path{} : base_dir / geometry_file;
+	descriptor.fragment_path      = base_dir / fragment_file;
+	descriptor.texture_slots      = std::move(texture_slots);
+	descriptor.parameter_defaults = std::move(parameter_defaults);
 	return descriptor;
+}
+
+std::vector<std::string>
+Shader_Library::find_unused_defaults(const Material_Parameters& shader_parameters, const Material_Parameters& parameter_defaults)
+{
+	std::vector<std::string> messages;
+	for (const auto& [parameter_name, value] : parameter_defaults)
+	{
+		const auto parameter = shader_parameters.find(parameter_name);
+		if (parameter == shader_parameters.end())
+			messages.push_back("The shader has no parameter \"" + parameter_name + "\" in use, so its default has no effect");
+		else if (parameter->second.index() != value.index())
+			messages.push_back("The default of \"" + parameter_name + "\" is not of the type of the parameter, so it has no effect");
+	}
+	return messages;
 }
 
 std::vector<std::filesystem::path> Shader_Library::find_descriptor_files(const std::filesystem::path& dir)
@@ -163,6 +210,7 @@ bool Shader_Library::load_directory(const std::filesystem::path& dir)
 			descriptor->geometry_path.string(),
 			descriptor->fragment_path.string());
 		shader->set_texture_slots(descriptor->texture_slots);
+		shader->set_parameter_defaults(descriptor->parameter_defaults);
 		if (!shader->compile())
 		{
 			std::cerr << "[ERROR::SHADER_LIBRARY::load_directory] Failed to compile the shader '" << descriptor->name << "' ("
@@ -170,6 +218,11 @@ bool Shader_Library::load_directory(const std::filesystem::path& dir)
 			all_loaded = false;
 			continue;
 		}
+		// a default that no parameter of the compiled program can use is most likely a mistake in the descriptor
+		const Material_Parameters shader_parameters = Material::get_shader_parameters(shader->get_uniforms(), shader->get_texture_slots());
+		for (const auto& message : find_unused_defaults(shader_parameters, descriptor->parameter_defaults))
+			std::cerr << "[WARNING::SHADER_LIBRARY::load_directory] " << descriptor->name << " (" << file.string() << "): " << message
+					  << std::endl;
 		shaders.push_back(std::move(shader));
 		++loaded_count;
 	}

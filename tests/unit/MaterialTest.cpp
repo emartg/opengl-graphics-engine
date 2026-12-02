@@ -1,8 +1,8 @@
 /*
  * MaterialTest.cpp
  * This file contains the unit tests of the Material class that do not require an OpenGL context: the material
- * parameters of a shader, found from the active uniforms of its program, the parameters and textures of a material,
- * and the overrides of its parameters that it allows.
+ * parameters of a shader, found from the active uniforms of its program, with their default values, the parameters and
+ * textures of a material, and the overrides of its parameters that it allows.
  */
 
 #include <map>
@@ -52,6 +52,41 @@ TEST(MaterialTest, IgnoresTheUniformsThatAreNotMaterialParameters)
 
 	ASSERT_EQ(parameters.size(), 1u);
 	EXPECT_TRUE(parameters.contains("shininess"));
+}
+
+TEST(MaterialTest, GivesTheParametersTheDefaultsOfTheirTypes)
+{
+	const std::map<std::string, unsigned int> uniforms{
+		{ "u_material.tint", GL_FLOAT_VEC3 },
+		{ "u_material.strength", GL_FLOAT },
+		{ "u_material.enabled", GL_BOOL },
+		{ "u_material.offset", GL_FLOAT_VEC2 },
+	};
+	const Material_Parameters defaults{
+		{ "tint", glm::vec3{ 1.0f, 0.5f, 0.25f } },
+		{ "strength", 1.0f },
+		{ "enabled", true },
+		{ "a_name_that_the_shader_does_not_have", 3.0f }, // it does not become a parameter
+	};
+
+	const Material_Parameters parameters = Material::get_shader_parameters(uniforms, {}, defaults);
+
+	ASSERT_EQ(parameters.size(), 4u);
+	EXPECT_EQ(parameters.at("tint"), (Material_Value{ glm::vec3{ 1.0f, 0.5f, 0.25f } }));
+	EXPECT_EQ(parameters.at("strength"), Material_Value{ 1.0f });
+	EXPECT_EQ(parameters.at("enabled"), Material_Value{ true });
+	EXPECT_EQ(parameters.at("offset"), Material_Value{ glm::vec2{ 0.0f } }); // without a default, zero
+}
+
+TEST(MaterialTest, IgnoresADefaultOfAnotherType)
+{
+	const std::map<std::string, unsigned int> uniforms{ { "u_material.tint", GL_FLOAT_VEC3 }, { "u_material.strength", GL_FLOAT } };
+
+	const Material_Parameters parameters =
+		Material::get_shader_parameters(uniforms, {}, { { "tint", glm::vec4{ 1.0f } }, { "strength", true } });
+
+	EXPECT_EQ(parameters.at("tint"), Material_Value{ glm::vec3{ 0.0f } });
+	EXPECT_EQ(parameters.at("strength"), Material_Value{ 0.0f });
 }
 
 TEST(MaterialTest, AShaderThatIsNotCompiledHasNoParameters)
