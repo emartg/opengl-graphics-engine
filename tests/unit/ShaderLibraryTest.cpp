@@ -1,8 +1,8 @@
 /*
  * ShaderLibraryTest.cpp
  * This file contains the unit tests of the Shader_Library class that do not require an OpenGL context:
- * the parsing of shader descriptors, the search of descriptor files, and the validity of the descriptors
- * of the engine's own shaders.
+ * the parsing of shader descriptors, the defaults that no parameter can use, the search of descriptor files, and
+ * the validity of the descriptors of the engine's own shaders.
  */
 
 #include <filesystem>
@@ -33,6 +33,7 @@ TEST(ShaderLibraryTest, ParsesADescriptorAndResolvesItsFilesRelativeToTheBaseDir
 	EXPECT_EQ(descriptor->vertex_path, fs::path("shaders") / "test.vert.glsl");
 	EXPECT_EQ(descriptor->fragment_path, fs::path("shaders") / "test.frag.glsl");
 	EXPECT_TRUE(descriptor->geometry_path.empty()); // the geometry stage is optional
+	EXPECT_TRUE(descriptor->parameter_defaults.empty());
 }
 
 TEST(ShaderLibraryTest, ParsesTheOptionalGeometryStage)
@@ -85,6 +86,64 @@ TEST(ShaderLibraryTest, LimitsTheNumberOfTextureSlots)
 	EXPECT_FALSE(
 		Shader_Library::parse_descriptor(descriptor_with_slots(Shader_Library::MAX_TEXTURE_SLOTS + 1), fs::path{}, error).has_value());
 	EXPECT_NE(error.find("at most"), std::string::npos) << error;
+}
+
+TEST(ShaderLibraryTest, ParsesTheOptionalParameterDefaults)
+{
+	std::string error;
+	const auto  descriptor = Shader_Library::parse_descriptor(
+		R"({ "name": "T", "vertex": "a.vert", "fragment": "a.frag", "textures": [ "albedo_map" ],
+		     "parameter_defaults": { "tint": [ 1.0, 0.5, 0.25 ], "strength": 2, "enabled": true, "offset": [ 1, 2 ],
+		                             "area": [ 1, 2, 3, 4 ] } })",
+		fs::path{},
+		error);
+
+	ASSERT_TRUE(descriptor.has_value()) << error;
+	EXPECT_EQ(
+		descriptor->parameter_defaults,
+		(Material_Parameters{ { "tint", glm::vec3{ 1.0f, 0.5f, 0.25f } },
+							  { "strength", 2.0f },
+							  { "enabled", true },
+							  { "offset", glm::vec2{ 1.0f, 2.0f } },
+							  { "area", glm::vec4{ 1.0f, 2.0f, 3.0f, 4.0f } } }));
+}
+
+TEST(ShaderLibraryTest, RejectsInvalidParameterDefaults)
+{
+	// a field that is not an object, names that are not the ones of parameters, and values of other types
+	for (const char* defaults : { "1",
+								  "[ 1.0 ]",
+								  R"({ "base-color": 1.0 })",
+								  R"({ "1st": 1.0 })",
+								  R"({ "albedo_map": 1.0 })",
+								  R"({ "has_albedo_map": true })",
+								  R"({ "tint": "white" })",
+								  R"({ "tint": null })",
+								  R"({ "tint": [ 1.0 ] })",
+								  R"({ "tint": [ 1, 2, 3, 4, 5 ] })",
+								  R"({ "tint": [ 1, "2", 3 ] })",
+								  R"({ "tint": { "r": 1 } })" })
+	{
+		std::string       error;
+		const std::string text = std::string(R"({ "name": "T", "vertex": "a.vert", "fragment": "a.frag", "textures": [ "albedo_map" ], )") +
+			R"("parameter_defaults": )" + defaults + " }";
+		EXPECT_FALSE(Shader_Library::parse_descriptor(text, fs::path{}, error).has_value()) << defaults;
+		EXPECT_FALSE(error.empty()) << defaults;
+	}
+}
+
+TEST(ShaderLibraryTest, ReportsTheDefaultsThatNoParameterCanUse)
+{
+	const Material_Parameters shader_parameters{ { "strength", 0.0f }, { "tint", glm::vec3{ 0.0f } } };
+
+	EXPECT_TRUE(Shader_Library::find_unused_defaults(shader_parameters, {}).empty());
+	EXPECT_TRUE(Shader_Library::find_unused_defaults(shader_parameters, { { "tint", glm::vec3{ 1.0f } } }).empty());
+
+	const auto messages = Shader_Library::find_unused_defaults(shader_parameters, { { "missing", 1.0f }, { "tint", glm::vec4{ 1.0f } } });
+
+	ASSERT_EQ(messages.size(), 2u);
+	EXPECT_NE(messages[0].find("missing"), std::string::npos) << messages[0];
+	EXPECT_NE(messages[1].find("tint"), std::string::npos) << messages[1];
 }
 
 TEST(ShaderLibraryTest, RejectsInvalidJson)

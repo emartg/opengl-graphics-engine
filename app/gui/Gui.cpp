@@ -1932,14 +1932,14 @@ void GUI::draw_create_material_popup()
 			ImGui::EndCombo();
 		}
 		ImGui::TextDisabled(
-			"The parameters of the shader start at zero. Instancing and the\n"
+			"The parameters of the shader start at their defaults. Instancing and the\n"
 			"environment map are those of the first material of the shader.");
 
 		const auto shader = shader_library->get(new_material_shader_name);
 		ImGui::BeginDisabled(!shader);
 		if (ImGui::Button("Create", ImVec2(POPUP_BUTTON_WIDTH, POPUP_BUTTON_HEIGHT)))
 		{
-			// the new material has every parameter of its shader (with its zero value), and the settings that depend on
+			// the new material has every parameter of its shader (with its default value), and the settings that depend on
 			// the shader of the first material of the shader, if any (whether a shader supports instanced rendering, or
 			// samples an environment map, is declared by its materials)
 			const auto        material_of_shader  = find_material_of_shader(shader);
@@ -2009,7 +2009,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 	ImGui::Text("PARAMETERS");
 	ImGui::PopFont();
 
-	// the parameters of the shader (with their zero values), and those of the material, which may include parameters that
+	// the parameters of the shader (with their default values), and those of the material, which may include parameters that
 	// the shader does not use (e.g., after changing the shader's code)
 	const Material_Parameters shader_parameters =
 		material.get_shader() ? Material::get_shader_parameters(*material.get_shader()) : Material_Parameters{};
@@ -2037,10 +2037,11 @@ void GUI::draw_material_parameter_controls(Material& material)
 		const bool is_set  = material.get_parameters().contains(parameter_name);
 		const bool is_used = shader_parameters.contains(parameter_name);
 
-		// a parameter that the material does not set uses its zero value, until it is set with the button
+		// a parameter that the material does not set uses its default value (the shader's, or else zero), until it is set with
+		// the button
 		if (!is_set)
 		{
-			ImGui::TextDisabled("%s (not set: zero)", parameter_name.c_str());
+			ImGui::TextDisabled("%s (not set: default)", parameter_name.c_str());
 			ImGui::SameLine(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH + ImGui::GetCursorPosX());
 			if (ImGui::Button("Set", ImVec2{ BUTTON_WIDTH, 0.0f }))
 			{
@@ -2073,7 +2074,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 			unsaved_materials.insert(&material);
 		}
 
-		// button to remove the parameter from the material (the shader then uses its zero value)
+		// button to remove the parameter from the material (the shader then uses its default value)
 		ImGui::SameLine();
 		if (ImGui::Button("Remove", ImVec2{ BUTTON_WIDTH, 0.0f }))
 			parameter_to_remove = parameter_name;

@@ -10,6 +10,7 @@
 
 #include "Material_Library.h"
 
+#include "Material_Json.h"
 #include "../shader/Shader.h"
 #include "../shader/Shader_Library.h"
 #include "../texture/Texture.h"
@@ -30,30 +31,6 @@
 
 namespace
 {
-	// Converts a JSON value to a material parameter value: a number is a float, a boolean is a bool, and an array
-	// of 2, 3, or 4 numbers is a vector. Returns an empty optional if the value has another type
-	std::optional<Material_Value> to_material_value(const nlohmann::json& value)
-	{
-		if (value.is_boolean())
-			return Material_Value{ value.get<bool>() };
-		if (value.is_number())
-			return Material_Value{ value.get<float>() };
-		if (value.is_array() && value.size() >= 2 && value.size() <= 4 &&
-			std::all_of(value.begin(), value.end(), [](const nlohmann::json& element) { return element.is_number(); }))
-		{
-			const auto component = [&value](std::size_t i) {
-				return value[i].get<float>();
-			};
-			switch (value.size())
-			{
-				case 2: return Material_Value{ glm::vec2{ component(0), component(1) } };
-				case 3: return Material_Value{ glm::vec3{ component(0), component(1), component(2) } };
-				default: return Material_Value{ glm::vec4{ component(0), component(1), component(2), component(3) } };
-			}
-		}
-		return std::nullopt;
-	}
-
 	// Converts a float to the double with the shortest decimal representation that reads back as the same float, so
 	// that the descriptors are written with the values as they were typed (e.g., 0.6579 instead of 0.657899975776672)
 	double to_json_number(float value)
@@ -66,7 +43,7 @@ namespace
 		return number;
 	}
 
-	// Converts a material parameter value to a JSON value (the inverse of to_material_value)
+	// Converts a material parameter value to a JSON value (the inverse of Material_Json::to_material_value)
 	nlohmann::ordered_json to_json_value(const Material_Value& value)
 	{
 		return std::visit(
@@ -157,7 +134,7 @@ Material_Library::parse_descriptor(const std::string& text, const std::filesyste
 				error = "The parameter name \"" + parameter_name + "\" is not a valid GLSL identifier";
 				return std::nullopt;
 			}
-			const auto value = to_material_value(json_value);
+			const auto value = Material_Json::to_material_value(json_value);
 			if (!value)
 			{
 				error = "The parameter \"" + parameter_name + "\" must be a number, a boolean, or an array of 2 to 4 numbers";

@@ -76,12 +76,15 @@ public:
 	bool   get_last_compile_succeeded() const { return last_compile_succeeded; }
 	// names of the texture slots of the shader's materials (samplers of its u_material struct, see Material::apply)
 	const std::vector<std::string>& get_texture_slots() const { return texture_slots; }
+	// values of the material parameters that a material does not set (the others are zero, see Material::apply)
+	const Material_Parameters& get_parameter_defaults() const { return parameter_defaults; }
 	// active uniforms of the program (those that its stages use), by name (e.g., "u_material.shininess"), with their
 	// OpenGL types (e.g., GL_FLOAT). They are read when the program is linked, and are empty before it is compiled
 	const std::map<std::string, GLenum>& get_uniforms() const { return uniforms; }
 
 	// Setters
 	void        set_texture_slots(const std::vector<std::string>& slots) { texture_slots = slots; }
+	void        set_parameter_defaults(const Material_Parameters& defaults) { parameter_defaults = defaults; }
 	std::string get_vertex_shader_path() const { return vertex_shader_path; }
 	std::string get_geometry_shader_path() const { return geometry_shader_path; }
 	std::string get_fragment_shader_path() const { return fragment_shader_path; }
@@ -106,6 +109,8 @@ private:
 	bool last_compile_succeeded{ false }; // whether the last compilation (or reload) succeeded
 
 	std::vector<std::string> texture_slots; // names of the texture slots of the shader's materials
+
+	Material_Parameters parameter_defaults; // values of the material parameters that a material does not set
 
 	std::map<std::string, GLenum> uniforms; // active uniforms of the program, with their types
 
