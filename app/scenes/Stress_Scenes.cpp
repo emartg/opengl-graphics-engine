@@ -18,6 +18,7 @@
 #include "core/light/Spotlight.h"
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
+#include "core/material/Material.h"
 #include "core/material/Material_Library.h"
 #include "core/model/Assimp_Model.h"
 #include "core/model/Model.h"
@@ -71,7 +72,7 @@ void setup_test_scene_geometric_stress_1(Core* engine, const int num_shapes)
 		node_manager->add_node(std::move(directional_light_gizmo));
 	node_manager->add_node(std::move(directional_light));
 
-	// add a large number of shape models to the scene (with random RGB albedos,
+	// add a large number of shape models to the scene (with random colors,
 	// positions, and rotations) to stress test the engine's rendering
 	// capabilities
 	for (int i{}; i < num_shapes; ++i)
@@ -80,12 +81,6 @@ void setup_test_scene_geometric_stress_1(Core* engine, const int num_shapes)
 			"Shape Model " + std::to_string(i),
 			cube_vertices_vector,
 			cube_indices_vector,
-			glm::vec4{
-				random.generate_random_float(0.0f, 1.0f), // random red component
-				random.generate_random_float(0.0f, 1.0f), // random green component
-				random.generate_random_float(0.0f, 1.0f), // random blue component
-				1.0f                                      // uniform alpha component (fully opaque)
-			},
 			glm::vec3{
 				random.generate_random_float(-10.0f, 20.0f), // random x position
 				random.generate_random_float(-10.0f, 20.0f), // random y position
@@ -103,6 +98,13 @@ void setup_test_scene_geometric_stress_1(Core* engine, const int num_shapes)
 		// convert the shape model's id to string and set it as part of the
 		// shape model's name
 		shape_model->set_name(String_Utils::generate_id_prefixed_name(shape_model));
+		// give the shape a random color, which overrides the one of its material (the shape is fully opaque)
+		const glm::vec3 color{
+			random.generate_random_float(0.0f, 1.0f), // random red component
+			random.generate_random_float(0.0f, 1.0f), // random green component
+			random.generate_random_float(0.0f, 1.0f)  // random blue component
+		};
+		shape_model->set_material_override(Material::COLOR_PARAMETER, color);
 		node_manager->add_node(shape_model);
 	}
 
@@ -165,8 +167,8 @@ void setup_test_scene_geometric_stress_2(Core* engine, const int num_shapes)
 		node_manager->add_node(std::move(directional_light_gizmo));
 	node_manager->add_node(std::move(directional_light));
 
-	// add a large number of shape models to the scene (with random RGBA
-	// albedos, positions, and rotations) to stress test the engine's rendering
+	// add a large number of shape models to the scene (with random colors
+	// and opacities, positions, and rotations) to stress test the engine's rendering
 	// capabilities
 	for (int i{}; i < num_shapes; ++i)
 	{
@@ -174,12 +176,6 @@ void setup_test_scene_geometric_stress_2(Core* engine, const int num_shapes)
 			"Shape Model " + std::to_string(i),
 			cube_vertices_vector,
 			cube_indices_vector,
-			glm::vec4{
-				random.generate_random_float(0.0f, 1.0f), // random red component
-				random.generate_random_float(0.0f, 1.0f), // random green component
-				random.generate_random_float(0.0f, 1.0f), // random blue component
-				random.generate_random_float(0.0f, 1.0f)  // random alpha component
-			},
 			glm::vec3{
 				random.generate_random_float(-10.0f, 20.0f), // random x position
 				random.generate_random_float(-10.0f, 20.0f), // random y position
@@ -197,6 +193,15 @@ void setup_test_scene_geometric_stress_2(Core* engine, const int num_shapes)
 		// convert the shape model's id to string and set it as part of the
 		// shape model's name
 		shape_model->set_name(String_Utils::generate_id_prefixed_name(shape_model));
+		// give the shape a random color and a random opacity, which override the ones of its material
+		const glm::vec3 color{
+			random.generate_random_float(0.0f, 1.0f), // random red component
+			random.generate_random_float(0.0f, 1.0f), // random green component
+			random.generate_random_float(0.0f, 1.0f)  // random blue component
+		};
+		const float opacity = random.generate_random_float(0.0f, 1.0f);
+		shape_model->set_material_override(Material::COLOR_PARAMETER, color);
+		shape_model->set_material_override(Material::OPACITY_PARAMETER, opacity);
 		node_manager->add_node(shape_model);
 	}
 
@@ -268,7 +273,6 @@ void setup_test_scene_reflective_stress(Core* engine, const int num_shapes)
 			"Reflective Shape Model " + std::to_string(i),
 			cube_vertices_vector,
 			cube_indices_vector,
-			glm::vec4{ 0.8f, 0.8f, 0.8f, 1.0f }, // albedo (default)
 			glm::vec3{
 				random.generate_random_float(-10.0f, 20.0f), // random x position
 				random.generate_random_float(-10.0f, 20.0f), // random y position
@@ -288,6 +292,8 @@ void setup_test_scene_reflective_stress(Core* engine, const int num_shapes)
 		reflective_shape_model->set_name(String_Utils::generate_id_prefixed_name(reflective_shape_model));
 		// give the reflective shape model a reflective material, which captures its environment map every frame
 		reflective_shape_model->set_material(engine->get_material_library()->get("Mirror"));
+		// tint the reflection of the shape a little grey (the color of the material is white)
+		reflective_shape_model->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.8f });
 		// add the reflective shape model to the node manager
 		node_manager->add_node(reflective_shape_model);
 	}

@@ -2,10 +2,12 @@
  * MaterialTest.cpp
  * This file contains the unit tests of the Material class that do not require an OpenGL context: the material
  * parameters of a shader, found from the active uniforms of its program, with their default values, the parameters and
- * textures of a material, and the overrides of its parameters that it allows.
+ * textures of a material, the overrides of its parameters that it allows, the color and the opacity that it draws an
+ * object with, and the overrides that instanced rendering can carry.
  */
 
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <variant>
@@ -39,7 +41,7 @@ TEST(MaterialTest, IgnoresTheUniformsThatAreNotMaterialParameters)
 {
 	const std::map<std::string, unsigned int> uniforms{
 		{ "u_model", GL_FLOAT_MAT4 },               // not a member of u_material
-		{ "u_object_albedo", GL_FLOAT_VEC4 },       // not a member of u_material
+		{ "u_object_tint", GL_FLOAT_VEC4 },         // not a member of u_material
 		{ "u_material.albedo_map", GL_SAMPLER_2D }, // the sampler of a texture slot
 		{ "u_material.has_albedo_map", GL_BOOL },   // the flag of a texture slot
 		{ "u_material.count", GL_INT },             // a type that a parameter cannot have
@@ -161,4 +163,94 @@ TEST(MaterialTest, LeavesOutTheOverridesThatItBlocks)
 
 	material.set_blocked_overrides({ "shininess", "tint", "enabled" });
 	EXPECT_TRUE(material.get_allowed_overrides(overrides).empty());
+}
+
+// Color and Opacity
+// -----------------
+namespace
+{
+	// A shader that is not compiled (it needs no context), with the parameter defaults that are given
+	std::shared_ptr<Shader> make_shader(const Material_Parameters& parameter_defaults)
+	{
+		auto shader = std::make_shared<Shader>("Test Shader", "test.vert.glsl", "test.frag.glsl");
+		shader->set_parameter_defaults(parameter_defaults);
+		return shader;
+	}
+}
+
+TEST(MaterialTest, DrawsAnObjectWhiteAndOpaqueWhenNothingGivesItsColorOrOpacity)
+{
+	for (const auto& shader : { std::shared_ptr<Shader>{}, make_shader({}) })
+	{
+		const Material material{ "Test", shader };
+
+		EXPECT_EQ(material.get_color(), glm::vec3{ 1.0f });
+		EXPECT_EQ(material.get_opacity(), 1.0f);
+	}
+}
+
+TEST(MaterialTest, TakesTheColorAndTheOpacityFromTheObjectTheMaterialOrTheShader)
+{
+	const glm::vec3 shader_color{ 0.1f, 0.2f, 0.3f };
+	const glm::vec3 material_color{ 0.4f, 0.5f, 0.6f };
+	const glm::vec3 object_color{ 0.7f, 0.8f, 0.9f };
+	Material        material{ "Test", make_shader({ { "color", shader_color }, { "opacity", 0.25f } }) };
+
+	// the shader's defaults, and then the material's own values
+	EXPECT_EQ(material.get_color(), shader_color);
+	EXPECT_EQ(material.get_opacity(), 0.25f);
+	material.set_parameter(Material::COLOR_PARAMETER, material_color);
+	material.set_parameter(Material::OPACITY_PARAMETER, 0.5f);
+	EXPECT_EQ(material.get_color(), material_color);
+	EXPECT_EQ(material.get_opacity(), 0.5f);
+
+	// the object's own values, each one alone
+	const Material_Parameters overrides{ { "color", object_color }, { "opacity", 0.75f } };
+	EXPECT_EQ(material.get_color(overrides), object_color);
+	EXPECT_EQ(material.get_opacity(overrides), 0.75f);
+	EXPECT_EQ(material.get_color({ { "opacity", 0.75f } }), material_color);
+	EXPECT_EQ(material.get_opacity({ { "color", object_color } }), 0.5f);
+
+	// a blocked override is passed over, and the other one still applies
+	material.set_is_override_allowed(Material::COLOR_PARAMETER, false);
+	EXPECT_EQ(material.get_color(overrides), material_color);
+	EXPECT_EQ(material.get_opacity(overrides), 0.75f);
+}
+
+TEST(MaterialTest, PassesOverAColorOrAnOpacityOfAnotherType)
+{
+	const glm::vec3 shader_color{ 0.1f, 0.2f, 0.3f };
+	Material        material{ "Test", make_shader({ { "color", shader_color }, { "opacity", 0.25f } }) };
+	material.set_parameter(Material::COLOR_PARAMETER, glm::vec4{ 0.5f });
+	material.set_parameter(Material::OPACITY_PARAMETER, true);
+
+	const Material_Parameters overrides{ { "color", 0.5f }, { "opacity", glm::vec3{ 0.5f } } };
+
+	EXPECT_EQ(material.get_color(overrides), shader_color);
+	EXPECT_EQ(material.get_opacity(overrides), 0.25f);
+
+	const Material other{ "Test", make_shader({ { "color", 1.0f }, { "opacity", glm::vec2{ 0.5f } } }) };
+	EXPECT_EQ(other.get_color(), glm::vec3{ 1.0f });
+	EXPECT_EQ(other.get_opacity(), 1.0f);
+}
+
+// Instancing
+// ----------
+TEST(MaterialTest, CanDrawWithInstancingAnObjectThatOverridesOnlyItsColorAndOpacity)
+{
+	Material                  material{ "Test", nullptr };
+	const Material_Parameters appearance{ { "color", glm::vec3{ 1.0f, 0.0f, 0.0f } }, { "opacity", 0.5f } };
+	Material_Parameters       more = appearance;
+	more["shininess"]              = 8.0f;
+
+	EXPECT_TRUE(material.can_instance_overrides({}));
+	EXPECT_TRUE(material.can_instance_overrides(appearance));
+	EXPECT_FALSE(material.can_instance_overrides(more));
+	EXPECT_FALSE(material.can_instance_overrides({ { "shininess", 8.0f } }));
+
+	// an override that the material blocks changes nothing, so it does not keep the object from being instanced
+	material.set_is_override_allowed("shininess", false);
+	EXPECT_TRUE(material.can_instance_overrides(more));
+	material.set_is_override_allowed(Material::COLOR_PARAMETER, false);
+	EXPECT_TRUE(material.can_instance_overrides(more));
 }

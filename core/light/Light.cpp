@@ -22,7 +22,7 @@ Light::Light(
 	const Light_Type            light_type) :
 	// a light can be moved, also into a hierarchy (it follows its parent), and it cannot be a parent itself (its only child is
 	// its gizmo)
-	Node(name, Node_Type::LIGHT, ALBEDO, POSITION, ROTATION, SCALE, FORWARD, FORWARD, Gizmo_Type::NONE, true, false),
+	Node(name, Node_Type::LIGHT, POSITION, ROTATION, SCALE, FORWARD, FORWARD, Gizmo_Type::NONE, true, false),
 	ambient{ ambient },
 	diffuse{ diffuse },
 	specular{ specular },
@@ -80,13 +80,6 @@ void Light::rebase_transform(const glm::mat4& old_parent_world, const glm::mat4&
 	if (auto gizmo = get_gizmo())
 		gizmo->rebase_transform(old_space, new_space);
 	transform_light(glm::inverse(new_space) * old_space);
-}
-
-void Light::sync_gizmo_color_from_light()
-{
-	auto gizmo = get_gizmo(); // get the gizmo representing the light
-	if (gizmo)
-		gizmo->set_albedo(glm::vec4(diffuse, 1.0f)); // set gizmo's albedo to the light's diffuse color
 }
 
 // Public Static Methods

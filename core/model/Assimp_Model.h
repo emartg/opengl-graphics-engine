@@ -35,21 +35,18 @@ public:
 	Assimp_Model(
 		const std::string& name,
 		std::string const& path,
-		const glm::vec4    albedo       = DEFAULT_ALBEDO,
 		const glm::vec3    position     = POSITION,
 		const glm::quat    rotation     = ROTATION,
 		const glm::vec3    scale        = SCALE,
 		const glm::vec3    forward      = FORWARD,
 		const glm::vec3    mesh_forward = FORWARD);
+	// Refuses a color where the constructor took one before (see Node)
+	template<typename... Arguments>
+	Assimp_Model(const std::string& name, std::string const& path, const glm::vec4& color, Arguments&&...) = delete;
 
 	// Destructor
 	// ----------
 	~Assimp_Model() = default;
-
-	// Public Constants
-	// ----------------
-	// default albedo color of imported models: white, since it tints the textures of their materials
-	static constexpr glm::vec4 DEFAULT_ALBEDO{ 1.0f };
 
 private:
 	// Private Attributes

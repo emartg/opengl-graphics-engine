@@ -41,7 +41,10 @@ TEST(NodeFactoryTest, ParsesEveryFieldOfAShapeDescriptor)
 	EXPECT_EQ(descriptor->primitive, Shape_Primitive::CUBE);
 	ASSERT_TRUE(descriptor->size);
 	EXPECT_TRUE(is_near(*descriptor->size, glm::vec3{ 1.0f, 2.0f, 4.0f }));
-	EXPECT_TRUE(is_near(descriptor->color, glm::vec4{ 0.1f, 0.2f, 0.3f, 0.5f }));
+	ASSERT_TRUE(descriptor->color);
+	EXPECT_TRUE(is_near(*descriptor->color, glm::vec3{ 0.1f, 0.2f, 0.3f }));
+	ASSERT_TRUE(descriptor->opacity); // the alpha of the color
+	EXPECT_FLOAT_EQ(*descriptor->opacity, 0.5f);
 	EXPECT_TRUE(descriptor->is_two_sided);
 }
 
@@ -51,14 +54,17 @@ TEST(NodeFactoryTest, GivesAShapeItsDefaults)
 	const auto  plane = Node_Factory::parse_shape_descriptor(R"({ "name": "Floor", "shape": "plane", "color": [1, 0, 0] })", error);
 	ASSERT_TRUE(plane) << error;
 	EXPECT_EQ(plane->primitive, Shape_Primitive::PLANE);
-	EXPECT_FALSE(plane->size);                                               // the built-in size
-	EXPECT_TRUE(is_near(plane->color, glm::vec4{ 1.0f, 0.0f, 0.0f, 1.0f })); // RGB is opaque
-	EXPECT_TRUE(plane->is_two_sided);                                        // a plane is seen from both sides
+	EXPECT_FALSE(plane->size); // the built-in size
+	ASSERT_TRUE(plane->color);
+	EXPECT_TRUE(is_near(*plane->color, glm::vec3{ 1.0f, 0.0f, 0.0f }));
+	EXPECT_FALSE(plane->opacity);     // an RGB color leaves the opacity to the material
+	EXPECT_TRUE(plane->is_two_sided); // a plane is seen from both sides
 
 	const auto cube = Node_Factory::parse_shape_descriptor(R"({ "name": "Cube", "shape": "cube" })", error);
 	ASSERT_TRUE(cube) << error;
 	EXPECT_FALSE(cube->is_two_sided);
-	EXPECT_TRUE(is_near(cube->color, glm::vec4{ 0.8f, 0.8f, 0.8f, 1.0f }));
+	EXPECT_FALSE(cube->color); // without a color, the material gives the shape its color and its opacity
+	EXPECT_FALSE(cube->opacity);
 }
 
 TEST(NodeFactoryTest, ReadsTheWidthAndDepthOfAPlane)
@@ -216,6 +222,12 @@ TEST(NodeFactoryTest, ReadsTheShapeAndLightAssetsOfTheEngine)
 	ASSERT_TRUE(plane) << error;
 	EXPECT_EQ(plane->name, "Plane Shape");
 	EXPECT_EQ(plane->primitive, Shape_Primitive::PLANE);
+	// the shapes of the engine override nothing, so they are drawn with the color and the opacity of their material
+	for (const auto& shape : { *cube, *plane })
+	{
+		EXPECT_FALSE(shape.color) << shape.name;
+		EXPECT_FALSE(shape.opacity) << shape.name;
+	}
 
 	const std::vector<std::pair<std::string, Light_Type>> lights{ { "directional_light", Light_Type::DIRECTIONAL_LIGHT },
 																  { "point_light", Light_Type::POINT_LIGHT },

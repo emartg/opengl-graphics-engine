@@ -136,6 +136,14 @@ public:
 	// they are not found
 	std::optional<GLfloat> read_scene_depth(GLint x, GLint y) const;
 
+	// Returns the material that draws a mesh of a node: the node's material (if it has one, for all its meshes),
+	// the mesh's own material (e.g., the material of an imported model), or the default material
+	std::shared_ptr<Material> get_mesh_material(const Node& node, const Mesh& mesh) const;
+	// Returns true if the node is drawn as a transparent one: the material of one of its meshes draws it with an
+	// opacity below 1, the node's own if the material allows it (see Material::get_opacity). The transparent nodes are
+	// drawn after the opaque ones, from back to front, without writing their depth. A gizmo is never transparent
+	bool is_transparent(const Node& node) const;
+
 	// Setters
 	virtual void set_callback_functions() const = 0;
 	virtual void set_viewport(int width, int height) const;
@@ -241,12 +249,9 @@ protected:
 	// with the appropriate shader program
 	void render_node(const std::shared_ptr<Node>& node);
 
-	// Returns the material that draws a mesh of a node: the node's material (if it has one, for all its meshes),
-	// the mesh's own material (e.g., the material of an imported model), or the default material
-	std::shared_ptr<Material> get_mesh_material(const Node& node, const Mesh& mesh) const;
 	// Uses the shader of the material, and sets the material parameters and textures, the parameters that the node
-	// overrides and the material allows, the albedo color of the node, and its world model matrix. Returns the shader,
-	// or nullptr if the material has no shader
+	// overrides and the material allows, and the node's world model matrix. Returns the shader, or nullptr if the
+	// material has no shader
 	std::shared_ptr<Shader> bind_material(const Material& material, const Node& node) const;
 	// Draws the meshes of a node (if any), each one with its material
 	void draw_model_meshes(const Node& node) const;
@@ -255,8 +260,9 @@ protected:
 	void bind_environment_map(const Material& material, const Node& node, const Shader& shader) const;
 
 	// Renders the opaque nodes: the nodes that share a geometry and a material that supports instancing (with a
-	// single mesh, single-sided, and without overridden parameters) are drawn with one instanced draw call per
-	// geometry and material, and the other nodes one by one
+	// single mesh, single-sided, and without overrides that the material allows other than the color and the opacity,
+	// which each instance carries) are drawn with one instanced draw call per geometry and material, and the other
+	// nodes one by one
 	void render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes);
 
 	// Uploads the lights of the scene to the light buffer (in world space, sorted by type), and binds it

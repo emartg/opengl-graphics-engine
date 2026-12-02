@@ -14,7 +14,7 @@
 // Constructors
 // ------------
 Camera::Camera(const std::string& name, const glm::vec3 position, const glm::vec3 up, const GLfloat yaw, const GLfloat pitch) :
-	Node("Camera", Node_Type::CAMERA, ALBEDO, POSITION, ROTATION, SCALE, FORWARD, FORWARD, Gizmo_Type::NONE, false, false),
+	Node("Camera", Node_Type::CAMERA, POSITION, ROTATION, SCALE, FORWARD, FORWARD, Gizmo_Type::NONE, false, false),
 	position{ position },
 	front{ FRONT },
 	world_up{ up },

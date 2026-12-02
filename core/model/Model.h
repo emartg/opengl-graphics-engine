@@ -27,13 +27,15 @@ public:
 	Model(
 		const std::string& name,
 		const Node_Type    type         = Node_Type::COMPOSITE_MODEL,
-		const glm::vec4    albedo       = ALBEDO,
 		const glm::vec3    position     = POSITION,
 		const glm::quat    rotation     = ROTATION,
 		const glm::vec3    scale        = SCALE,
 		const glm::vec3    forward      = FORWARD,
 		const glm::vec3    mesh_forward = FORWARD,
 		const Gizmo_Type   gizmo_type   = Gizmo_Type::NONE);
+	// Refuses a color where the constructor took one before (see Node)
+	template<typename... Arguments>
+	Model(const std::string& name, const Node_Type type, const glm::vec4& color, Arguments&&...) = delete;
 
 	// Virtual destructor
 	// ------------------

@@ -5,9 +5,12 @@
  * lights are assets like the materials: ordinary files that a user can move, duplicate, and change.
  *
  * A shape descriptor (<name>.shape.json) names a built-in shape and its parameters ("size", "color", and "two_sided"
- * are optional; the size is in metres, the color is RGB or RGBA from 0 to 1, and a plane has a width and a depth):
- * { "name": "Cube Shape", "shape": "cube", "size": [ 2.0, 2.0, 2.0 ], "color": [ 0.8, 0.8, 0.8, 1.0 ] }
+ * are optional; the size is in metres, a plane has a width and a depth, and the color is RGB or RGBA from 0 to 1):
+ * { "name": "Cube Shape", "shape": "cube", "size": [ 2.0, 2.0, 2.0 ], "color": [ 0.9, 0.2, 0.2 ] }
  * { "name": "Plane Shape", "shape": "plane", "size": [ 2.0, 2.0 ], "two_sided": true }
+ * The color of a shape is an override of the color parameter of the material that draws it, and the alpha of an RGBA
+ * color is an override of its opacity (see Node::set_material_override). A shape without a color overrides nothing, so
+ * its material gives it its color and its opacity
  *
  * A light descriptor (<name>.light.json) gives the type of the light ("directional", "point", or "spot") and its
  * optional values: the colors ("color" is the diffuse color, with "ambient" and "specular"), the "direction" of a
@@ -48,7 +51,8 @@ struct Shape_Descriptor
 	std::string              name;                               // the name of the node (before its identifier is added)
 	Shape_Primitive          primitive{ Shape_Primitive::CUBE }; // the built-in shape
 	std::optional<glm::vec3> size;                               // in metres (y is 0 for a plane); the shape's own size if not given
-	glm::vec4                color{ 0.8f, 0.8f, 0.8f, 1.0f };    // the albedo of the node, whose alpha is its opacity
+	std::optional<glm::vec3> color;                              // the color that the node overrides, if any
+	std::optional<GLfloat>   opacity;                            // the opacity that the node overrides (the alpha of the color)
 	bool                     is_two_sided{ false };              // true by default for a plane, false for a cube
 };
 

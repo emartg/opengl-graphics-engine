@@ -121,12 +121,11 @@ void Directional_Light::create_gizmo()
 		name + " Gizmo", // set the name of the gizmo based on the light's name
 		triangle_fan_plane_vertices_vector,
 		triangle_fan_plane_indices_vector,
-		glm::vec4(diffuse, 1.0f), // set the color of the gizmo to the light's diffuse color
-		position,                 // set the position of the gizmo to the light's position
-		rotation,                 // set the rotation of the gizmo based on the light's direction
-		gizmo_scale,              // set the scale of the gizmo (GIZMO_SCALE unless set_gizmo_scale changed it)
-		direction,                // set the forward direction of the gizmo to the light's direction
-		mesh_forward              // set the mesh's forward direction to the local space forward direction
+		position,    // set the position of the gizmo to the light's position
+		rotation,    // set the rotation of the gizmo based on the light's direction
+		gizmo_scale, // set the scale of the gizmo (GIZMO_SCALE unless set_gizmo_scale changed it)
+		direction,   // set the forward direction of the gizmo to the light's direction
+		mesh_forward // set the mesh's forward direction to the local space forward direction
 	);
 
 	// set the gizmo's type to DIRECTIONAL_LIGHT (used for rendering and interaction purposes)

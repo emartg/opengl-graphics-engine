@@ -17,6 +17,7 @@
 #include "core/light/Spotlight.h"
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
+#include "core/material/Material.h"
 #include "core/material/Material_Library.h"
 #include "core/model/Assimp_Model.h"
 #include "core/model/Model.h"
@@ -129,7 +130,6 @@ void setup_example_scene(Core* engine)
 	auto shapes_group = std::make_shared<Model>(
 		"Shapes Group",
 		Node_Type::COMPOSITE_MODEL,
-		glm::vec4{ 1.0f },             // albedo (overridden)
 		glm::vec3{ 0.0f, 0.0f, -2.5f } // position (overridden - offset from root)
 	);
 
@@ -142,7 +142,6 @@ void setup_example_scene(Core* engine)
 		"Red Cube Shape",
 		cube_vertices_vector,
 		cube_indices_vector,
-		glm::vec4{ 0.9f, 0.2f, 0.2f, 1.0f },                     // albedo (overridden)
 		glm::vec3{ -1.0f, 0.0f, 0.0f },                          // position (overridden - local offset from parent)
 		glm::quat(glm::vec3{ 0.0f, glm::radians(15.0f), 0.0f }), // rotation (overridden)
 		glm::vec3{ 0.8f }                                        // scale (overridden)
@@ -151,7 +150,6 @@ void setup_example_scene(Core* engine)
 		"Blue Cube Shape",
 		cube_vertices_vector,
 		cube_indices_vector,
-		glm::vec4{ 0.2f, 0.2f, 0.9f, 1.0f },                      // albedo (overridden)
 		glm::vec3{ 1.0f, 0.0f, 0.0f },                            // position (overridden - local offset from parent)
 		glm::quat(glm::vec3{ 0.0f, glm::radians(-25.0f), 0.0f }), // rotation (overridden)
 		glm::vec3{ 0.6f }                                         // scale (overridden)
@@ -160,12 +158,18 @@ void setup_example_scene(Core* engine)
 		"Green Plane",
 		plane_vertices_vector,
 		plane_indices_vector,
-		glm::vec4{ 0.3f, 0.9f, 0.3f, 0.5f },                      // albedo (overridden - alpha below 1 for transparency)
 		glm::vec3{ 0.0f, 0.75f, 0.0f },                           // position (overridden - local offset from parent)
 		glm::quat(glm::vec3{ glm::radians(-90.0f), 0.0f, 0.0f }), // rotation (overridden - vertical plane)
 		glm::vec3{ 2.5f }                                         // scale (overridden)
 	);
 	green_plane->set_is_two_sided(true); // set the plane to be two-sided for transparency
+
+	// give each shape its own color, which overrides the one of its material (the default one), and make the plane
+	// half transparent (an opacity below 1)
+	red_cube->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.9f, 0.2f, 0.2f });
+	blue_cube->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.2f, 0.2f, 0.9f });
+	green_plane->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.3f, 0.9f, 0.3f });
+	green_plane->set_material_override(Material::OPACITY_PARAMETER, 0.5f);
 
 	// convert the red cube's id to string and set it as part of the shape's
 	// name
@@ -194,12 +198,12 @@ void setup_example_scene(Core* engine)
 	{ // check if the file exists before loading it
 		auto model = std::make_shared<Assimp_Model>(
 			"Teapot",
-			model_file_path,                     // model file path
-			glm::vec4{ 1.0f, 1.0f, 1.0f, 0.5f }, // albedo (overriden)
-			glm::vec3{ 0.0f, 0.0f, 3.0f },       // position (overridden - offset from root)
-			glm::quat(glm::vec3{ 0.0f }),        // rotation (default)
-			glm::vec3{ 0.25f }                   // scale (overridden)
+			model_file_path,               // model file path
+			glm::vec3{ 0.0f, 0.0f, 3.0f }, // position (overridden - offset from root)
+			glm::quat(glm::vec3{ 0.0f }),  // rotation (default)
+			glm::vec3{ 0.25f }             // scale (overridden)
 		);
+		model->set_material_override(Material::OPACITY_PARAMETER, 0.5f); // half transparent
 		// remove the path and the extension from the file path for the model's
 		// name
 		std::string model_name = model_file_path.substr(

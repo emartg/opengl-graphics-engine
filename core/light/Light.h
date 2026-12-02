@@ -92,8 +92,6 @@ public:
 
 	// create the gizmo for the light
 	virtual void create_gizmo() = 0;
-	// Syncronize gizmo's diffuse color with the light's diffuse color
-	void sync_gizmo_color_from_light();
 
 	// Public Static Methods
 	// ---------------------
