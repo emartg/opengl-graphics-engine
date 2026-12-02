@@ -9,6 +9,7 @@
 
 #include "../Node.h"
 #include "Shader_Preprocessor.h"
+#include "Uniform_Location_Cache.h"
 
 #include <filesystem>
 #include <iostream>
@@ -114,8 +115,14 @@ private:
 
 	std::map<std::string, GLenum> uniforms; // active uniforms of the program, with their types
 
+	// locations of the uniforms that were set, by name (cleared when the program is replaced or released)
+	mutable Uniform_Location_Cache uniform_locations;
+
 	// Private Methods
 	// ---------------
+	// Returns the location of a uniform of the program, which OpenGL is asked for only the first time (-1 if the program has none
+	// with that name, which OpenGL ignores when the uniform is set)
+	GLint get_uniform_location(const std::string& name) const;
 	// Utility method to check for shader compilation/linking errors, printing the files of the source
 	// (used to identify the file of each error message) if there are compilation errors.
 	// Returns true if there were no compilation/linking errors, false otherwise
