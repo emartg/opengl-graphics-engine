@@ -157,8 +157,9 @@ bool Shader::compile()
 	// replace the previous program (if any) with the new one
 	if (shader_program_id)
 		glDeleteProgram(shader_program_id);
-	shader_program_id      = program;
-	uniforms               = std::move(program_uniforms);
+	shader_program_id = program;
+	uniforms          = std::move(program_uniforms);
+	uniform_locations.clear(); // the locations of the previous program mean nothing in the new one
 	last_compile_succeeded = true;
 
 	std::cout << "[SUCCESS::SHADER::compile] Shader with name '" << name << "' compiled and linked successfully" << std::endl;
@@ -171,6 +172,7 @@ void Shader::deallocate_resources()
 		glDeleteProgram(shader_program_id);
 	shader_program_id = 0;
 	uniforms.clear();
+	uniform_locations.clear();
 }
 
 void Shader::use() const
@@ -180,46 +182,53 @@ void Shader::use() const
 
 void Shader::set_bool(const std::string& name, GLboolean value) const
 {
-	glUniform1i(glGetUniformLocation(shader_program_id, name.c_str()), (GLint)value);
+	glUniform1i(get_uniform_location(name), (GLint)value);
 }
 
 void Shader::set_int(const std::string& name, GLint value) const
 {
-	glUniform1i(glGetUniformLocation(shader_program_id, name.c_str()), value);
+	glUniform1i(get_uniform_location(name), value);
 }
 
 void Shader::set_float(const std::string& name, GLfloat value) const
 {
-	glUniform1f(glGetUniformLocation(shader_program_id, name.c_str()), value);
+	glUniform1f(get_uniform_location(name), value);
 }
 
 void Shader::set_vec2(const std::string& name, const glm::vec2& vec) const
 {
-	glUniform2fv(glGetUniformLocation(shader_program_id, name.c_str()), 1, glm::value_ptr(vec));
+	glUniform2fv(get_uniform_location(name), 1, glm::value_ptr(vec));
 }
 
 void Shader::set_vec3(const std::string& name, const glm::vec3& vec) const
 {
-	glUniform3fv(glGetUniformLocation(shader_program_id, name.c_str()), 1, glm::value_ptr(vec));
+	glUniform3fv(get_uniform_location(name), 1, glm::value_ptr(vec));
 }
 
 void Shader::set_vec4(const std::string& name, const glm::vec4& vec) const
 {
-	glUniform4fv(glGetUniformLocation(shader_program_id, name.c_str()), 1, glm::value_ptr(vec));
+	glUniform4fv(get_uniform_location(name), 1, glm::value_ptr(vec));
 }
 
 void Shader::set_mat3(const std::string& name, const glm::mat3& mat) const
 {
-	glUniformMatrix3fv(glGetUniformLocation(shader_program_id, name.c_str()), 1, GL_FALSE, glm::value_ptr(mat));
+	glUniformMatrix3fv(get_uniform_location(name), 1, GL_FALSE, glm::value_ptr(mat));
 }
 
 void Shader::set_mat4(const std::string& name, const glm::mat4& mat) const
 {
-	glUniformMatrix4fv(glGetUniformLocation(shader_program_id, name.c_str()), 1, GL_FALSE, glm::value_ptr(mat));
+	glUniformMatrix4fv(get_uniform_location(name), 1, GL_FALSE, glm::value_ptr(mat));
 }
 
 // Private Methods
 // ---------------
+GLint Shader::get_uniform_location(const std::string& name) const
+{
+	return uniform_locations.get(name, [this](const std::string& uniform_name) {
+		return glGetUniformLocation(shader_program_id, uniform_name.c_str());
+	});
+}
+
 bool Shader::check_compilation_linking_errors(GLuint shader, std::string type, const std::vector<std::filesystem::path>& files) const
 {
 	GLint  success;        // variable to store the success status of the compilation/linking process
