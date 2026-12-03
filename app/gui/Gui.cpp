@@ -1758,54 +1758,6 @@ void GUI::draw_model_controls(Node* model)
 	// use PushID to create a unique id for each model
 	ImGui::PushID(model->get_name().c_str());
 
-	// combo box to assign a material of the material library to the model at runtime, which replaces the materials
-	// of all its meshes (or to go back to "Mesh Materials": the meshes' own materials, e.g., those of an imported
-	// model, or the default material). The entry is not named "Default", since the default material of the library
-	// is also listed, and ImGui identifies the items by their labels
-	const auto&       material_library = Core::get_instance()->get_material_library();
-	const auto&       material         = model->get_material();
-	const std::string preview          = material ? material->get_name() : "Mesh Materials";
-	ImGui::Text("Material");
-	ImGui::SameLine(); // keep the combo box on the same line as the label
-	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH - ImGui::GetStyle().ItemSpacing.x);
-	if (ImGui::BeginCombo("##Material", preview.c_str()))
-	{
-		if (ImGui::Selectable("Mesh Materials", !material))
-			model->set_material(nullptr);
-		ImGui::SetItemTooltip("Each mesh is drawn with its own material (e.g., an imported one) or the Default material");
-		for (const auto& library_material : material_library->get_materials())
-		{
-			const bool is_selected = library_material == material;
-			if (ImGui::Selectable(library_material->get_name().c_str(), is_selected))
-				model->set_material(library_material);
-			if (is_selected)
-				ImGui::SetItemDefaultFocus();
-		}
-		ImGui::EndCombo();
-	}
-	// button to edit the material of the model in the Material Editor: its material, or else the material of its first
-	// mesh (or of the first mesh of its descendants, e.g., for an imported model), or else the default material
-	ImGui::SameLine();
-	if (ImGui::Button("Edit", ImVec2{ BUTTON_WIDTH, 0.0f }))
-	{
-		std::shared_ptr<Material> model_material = material;
-		std::vector<const Node*>  pending_nodes{ model };
-		while (!model_material && !pending_nodes.empty())
-		{ // a breadth-first search of the first mesh with a material
-			const Node* node = pending_nodes.front();
-			pending_nodes.erase(pending_nodes.begin());
-			for (const auto& mesh : node->get_meshes())
-				if (!model_material && mesh && mesh->get_material())
-					model_material = mesh->get_material();
-			for (const auto& child : node->get_children()) pending_nodes.push_back(child.get());
-		}
-		open_material_editor(model_material ? model_material : material_library->get(Material_Library::DEFAULT_MATERIAL));
-	}
-
-	// for shapes and imported models, the color and the opacity that they are drawn with, which they can change
-	if (model->get_type() == Node_Type::SHAPE_MODEL || model->get_type() == Node_Type::ASSIMP_MODEL)
-		draw_model_appearance_controls(*model);
-
 	// the transform of a node that cannot be moved is shown, but cannot be changed
 	ImGui::BeginDisabled(!model->get_is_movable());
 
@@ -1861,7 +1813,127 @@ void GUI::draw_model_controls(Node* model)
 
 	ImGui::EndDisabled(); // end of the transform
 
+	// below the transform, which keeps its place whatever the material shows
+	draw_material_section(*model);
+
 	ImGui::PopID(); // use PopID to end the unique id scope for the model
+}
+
+void GUI::draw_material_section(Node& model)
+{
+	ImGui::Separator();
+	ImGui::PushFont(bold_font);
+	ImGui::Text("MATERIAL");
+	ImGui::PopFont();
+
+	if (model.get_meshes().empty())
+	{ // nothing of the node itself is drawn with a material
+		const bool is_group = !model.get_children().empty() || model.get_type() == Node_Type::COMPOSITE_MODEL ||
+			model.get_type() == Node_Type::COMPOSITE_ASSIMP_MODEL || model.get_type() == Node_Type::COMPOSITE_SHAPE_MODEL;
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		ImGui::TextWrapped("%s", is_group ? "A material is given to a model, not to a group." : "This model has no meshes.");
+		ImGui::PopStyleColor();
+		return;
+	}
+
+	// the materials that draw the meshes of the model (the one of the model, their own, or the default one), each once
+	const Renderer*                        renderer = Core::get_instance()->get_renderer();
+	std::vector<std::shared_ptr<Material>> materials;
+	bool                                   has_mesh_material{ false }; // whether a mesh has a material of its own
+	for (const auto& mesh : model.get_meshes())
+	{
+		if (!mesh)
+			continue;
+		has_mesh_material   = has_mesh_material || mesh->get_material() != nullptr;
+		const auto material = renderer->get_mesh_material(model, *mesh);
+		if (material && std::find(materials.begin(), materials.end(), material) == materials.end())
+			materials.push_back(material);
+	}
+	if (materials.empty())
+		return;
+
+	const auto& material_library = Core::get_instance()->get_material_library();
+	const auto  assigned         = model.get_material();
+	const bool  has_several      = !assigned && materials.size() > 1;
+	if (has_several)
+	{ // each mesh keeps its own material, so each one is listed with its own Edit button
+		ImGui::Text("Mesh Materials (%zu)", materials.size());
+		for (const auto& material : materials)
+		{
+			ImGui::PushID(material.get());
+			draw_material_header(*material, material->get_shader() ? material->get_shader()->get_name() : "No shader");
+			if (ImGui::Button("Edit", ImVec2{ ImGui::GetContentRegionAvail().x, 0.0f }))
+				open_material_editor(material);
+			ImGui::PopID();
+		}
+	}
+	else
+	{
+		const auto& material = materials.front();
+		std::string detail   = material->get_shader() ? material->get_shader()->get_name() : "No shader";
+		if (!assigned) // where the material comes from, when it is not assigned to the model
+			detail += has_mesh_material ? ", from the mesh" : ", used by default";
+		draw_material_header(*material, detail);
+	}
+
+	// combo box to assign a material of the material library to the model at runtime, which replaces the materials
+	// of all its meshes (or to go back to "Mesh Materials": the meshes' own materials, e.g., those of an imported
+	// model, or the default material). The entry is not named "Default", since the default material of the library
+	// is also listed, and ImGui identifies the items by their labels
+	const std::string preview = assigned ? assigned->get_name() : "Mesh Materials";
+	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+	if (ImGui::BeginCombo("##Material", preview.c_str()))
+	{
+		if (ImGui::Selectable("Mesh Materials", !assigned))
+			model.set_material(nullptr);
+		ImGui::SetItemTooltip("Each mesh is drawn with its own material (e.g., an imported one) or the Default material");
+		for (const auto& library_material : material_library->get_materials())
+		{
+			const bool is_selected = library_material == assigned;
+			if (ImGui::Selectable(library_material->get_name().c_str(), is_selected))
+				model.set_material(library_material);
+			if (is_selected)
+				ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
+
+	// buttons to edit the material in the Material Editor and to remove the one that is assigned (with several mesh
+	// materials there is none to remove, and each has its Edit button above)
+	if (!has_several)
+	{
+		const float half_width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+		if (ImGui::Button("Edit", ImVec2{ half_width, 0.0f }))
+			open_material_editor(materials.front());
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!assigned);
+		if (ImGui::Button("Clear", ImVec2{ half_width, 0.0f }))
+			model.set_material(nullptr);
+		ImGui::SetItemTooltip("Removes the assigned material: each mesh is drawn with its own material or the Default material");
+		ImGui::EndDisabled();
+	}
+	else
+		ImGui::TextDisabled("A change applies to all of them.");
+
+	draw_model_appearance_controls(model);
+}
+
+void GUI::draw_material_header(const Material& material, const std::string& detail)
+{
+	// the icon is as high as the two lines of text next to it
+	const float size = ImGui::GetTextLineHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y;
+	icon_images.draw(ImGui::GetWindowDrawList(), Asset_Icon::MATERIAL, ImGui::GetCursorScreenPos(), size);
+	ImGui::Dummy(ImVec2{ size, size });
+	ImGui::SameLine();
+	ImGui::BeginGroup();
+	const bool is_unsaved = unsaved_materials.contains(&material);
+	ImGui::PushFont(bold_font);
+	ImGui::TextUnformatted((material.get_name() + (is_unsaved ? " *" : "")).c_str());
+	ImGui::PopFont();
+	if (is_unsaved)
+		ImGui::SetItemTooltip("The material has unsaved changes");
+	ImGui::TextDisabled("%s", detail.c_str());
+	ImGui::EndGroup();
 }
 
 

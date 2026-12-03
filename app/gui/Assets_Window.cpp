@@ -22,7 +22,6 @@
 #include "core/renderer/Renderer.h"
 #include "core/shader/Shader_Library.h"
 #include "core/model/Assimp_Model.h"
-#include "core/texture/Texture.h"
 #include "core/utils/string/String_Utils.h"
 
 #include <algorithm>
@@ -473,7 +472,8 @@ void Assets_Window::draw_grid_view(const std::vector<Row>& rows, const std::vect
 		if (is_visible)
 		{
 			draw_list->PushClipRect(cell, ImVec2{ cell.x + cell_width, cell.y + cell_height }, true);
-			draw_icon(draw_list, row.icon, ImVec2{ cell.x + (cell_width - icon_size) * 0.5f, cell.y + style.FramePadding.y }, icon_size);
+			icon_images
+				.draw(draw_list, row.icon, ImVec2{ cell.x + (cell_width - icon_size) * 0.5f, cell.y + style.FramePadding.y }, icon_size);
 			float text_y{ cell.y + icon_size + style.FramePadding.y * 2.0f };
 			for (const std::string& line : String_Utils::split_into_lines(row.label, line_characters, CELL_NAME_LINES))
 			{
@@ -513,7 +513,7 @@ void Assets_Window::draw_list_view(const std::vector<Row>& rows, const std::vect
 
 		// a small icon before the name, drawn over the item, which stays the last one for what handle_item does
 		const float icon_side{ ImGui::GetTextLineHeight() };
-		draw_icon(draw_list, row.icon, position, icon_side);
+		icon_images.draw(draw_list, row.icon, position, icon_side);
 		draw_list->AddText(
 			ImVec2{ position.x + icon_side + ImGui::GetStyle().ItemInnerSpacing.x, position.y },
 			ImGui::GetColorU32(ImGuiCol_Text),
@@ -572,21 +572,6 @@ void Assets_Window::handle_item(const Row& row, const std::vector<std::string>& 
 			request_delete();
 		ImGui::EndPopup();
 	}
-}
-
-void Assets_Window::draw_icon(ImDrawList* draw_list, Asset_Icon icon, const ImVec2& position, float size)
-{
-	auto texture = icon_textures.find(icon);
-	if (texture == icon_textures.end())
-	{ // loaded once, even if it cannot be (the Texture says why)
-		const std::string file{ Core::get_instance()->get_resource_path(Asset_Icons::get_resource_path(icon)) };
-		texture = icon_textures.emplace(icon, std::make_shared<Texture>("Asset Icon", file, Texture_Type::UNDEFINED)).first;
-	}
-	if (texture->second->get_texture_id() != 0)
-		draw_list->AddImage(
-			static_cast<ImTextureID>(texture->second->get_texture_id()),
-			position,
-			ImVec2{ position.x + size, position.y + size });
 }
 
 Asset_Icon Assets_Window::get_asset_icon(const Asset& asset)
