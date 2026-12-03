@@ -25,6 +25,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "Asset_Icon_Images.h"
 #include "Assets_Window.h"
 #include "platform/gui/Gui_Layer.h"
 
@@ -86,9 +87,11 @@ private:
 
 	// Private Attributes
 	// ------------------
+	// the images of the icons of the assets, used by the ASSETS window and by the material section of the Properties window
+	Asset_Icon_Images icon_images;
 	// the ASSETS window (the folders and assets of the assets directory), and the node that was selected in the scene
 	// in the last frame, to know when the user selects something of the scene instead of an asset
-	Assets_Window assets_window;
+	Assets_Window assets_window{ icon_images };
 
 	// whether each window is shown (the View menu and the close button of each window change them)
 	bool          show_scene_graph_window{ true };
@@ -229,7 +232,13 @@ private:
 	void draw_spotlight_controls(Spotlight* spotlight);
 	// Draws controls for a model
 	void draw_model_controls(Node* model);
-	// Draws the color and the opacity that a shape or an imported model is drawn with, which change the model's own
+	// Draws the material section of the Properties window for a model: the material that is assigned to it, or the ones
+	// that its meshes are drawn with, with the buttons that edit and clear it, and its color and opacity. A group has no
+	// material, and the section says so
+	void draw_material_section(Node& model);
+	// Draws the icon of a material, its name (with an asterisk if it has unsaved changes), and a line of detail below it
+	void draw_material_header(const Material& material, const std::string& detail);
+	// Draws the color and the opacity that a model with meshes is drawn with, which change the model's own
 	// (its overrides), and a button that removes them. A control is disabled, with the reason, when no material of the
 	// model lets it change the value
 	void draw_model_appearance_controls(Node& model);

@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "Asset_Icon_Images.h"
 #include "core/asset/Asset_Icons.h"
 #include "core/asset/Asset_Registry.h"
 #include "core/asset/Asset_Selection.h"
@@ -28,11 +29,15 @@
 
 class Material;
 class Node;
-class Texture;
 
 class Assets_Window
 {
 public:
+	// Constructors
+	// ------------
+	// Creates the window, which draws its icons with the given images (they must outlive it)
+	explicit Assets_Window(Asset_Icon_Images& icon_images) : icon_images{ icon_images } {}
+
 	// Public Methods
 	// --------------
 	// Draws the window at the given position and size (the place that the layout of the GUI gives it, every frame; it cannot be
@@ -172,9 +177,7 @@ private:
 	std::vector<std::pair<std::string, std::string>> properties_rows; // attributes of that item (name and value)
 	View                                             view{ View::GRID };
 	float                                            icon_size{ DEFAULT_ICON_SIZE }; // size of the icons of the grid
-	// the images of the icons, loaded when they are first drawn: they hold OpenGL textures, and are released with the GUI, while
-	// the OpenGL context exists
-	std::map<Asset_Icon, std::shared_ptr<Texture>> icon_textures;
+	Asset_Icon_Images&                               icon_images;                    // the images of the icons (the GUI's)
 	// the kind of each light asset, read from its descriptor for its icon (empty if it cannot be read), kept until the files change
 	std::map<std::string, std::optional<Light_Type>> light_type_cache;
 
@@ -215,8 +218,6 @@ private:
 	// (is_clicked), the dragging, the drops onto it, and the menu of the right click
 	void handle_item(const Row& row, const std::vector<std::string>& ordered_paths, bool is_clicked);
 
-	// Draws an icon in a square of a draw list, loading its image the first time (nothing is drawn if it cannot be loaded)
-	void draw_icon(ImDrawList* draw_list, Asset_Icon icon, const ImVec2& position, float size);
 
 	// Returns the icon of an asset (the one of a light depends on its kind, which its descriptor says)
 	Asset_Icon get_asset_icon(const Asset& asset);
