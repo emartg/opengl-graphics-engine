@@ -500,6 +500,7 @@ std::shared_ptr<Material> Material_Library::add(std::shared_ptr<Material> materi
 	material->set_name(name);
 
 	materials.push_back(material);
+	std::cout << "[INFO::MATERIAL_LIBRARY::add] Added the material '" << name << "' to the library" << std::endl;
 	return material;
 }
 
@@ -529,6 +530,8 @@ bool Material_Library::rename(Material& material, const std::string& new_name, s
 		error = "A material named '" + new_name + "' already exists";
 		return false;
 	}
+	std::cout << "[INFO::MATERIAL_LIBRARY::rename] Renamed the material '" << material.get_name() << "' to '" << new_name << "'"
+			  << std::endl;
 	material.set_name(new_name);
 	return true;
 }
@@ -558,6 +561,8 @@ bool Material_Library::reload(Material& material, const Shader_Library& shader_l
 	}
 
 	material = *reloaded;
+	std::cout << "[INFO::MATERIAL_LIBRARY::reload] Reloaded the material '" << material.get_name() << "' from "
+			  << material.get_file_path().string() << std::endl;
 	return true;
 }
 

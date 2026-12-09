@@ -124,11 +124,12 @@ private:
 	ImVec2 scene_graph_window_size, properties_window_size, debug_window_size;
 	ImVec2 assets_window_position, assets_window_size;
 	// state of the Material Editor window
-	bool                                material_editor_open{ false };            // whether the window is shown
-	std::shared_ptr<Material>           edited_material;                          // material shown in the window
-	std::unordered_set<const Material*> unsaved_materials;                        // materials changed since they were loaded or saved
-	std::array<char, 128>               material_name_buffer{};                   // text of the name field of the edited material
-	std::string                         material_editor_status;                   // result of the last action (e.g., a save)
+	bool                                material_editor_open{ false }; // whether the window is shown
+	std::shared_ptr<Material>           edited_material;               // material shown in the window
+	std::string                         pending_override_log;          // override that a control changed, logged when its edit ends
+	std::unordered_set<const Material*> unsaved_materials;             // materials changed since they were loaded or saved
+	std::array<char, 128>               material_name_buffer{};        // text of the name field of the edited material
+	std::string                         material_editor_status;        // result of the last action (e.g., a save)
 	bool                                material_editor_status_is_error{ false }; // whether the last action failed
 	std::shared_ptr<Material>           texture_dialog_material;                  // material whose texture the file dialog loads
 	std::string                         texture_dialog_slot;                      // texture slot whose texture the file dialog loads
@@ -238,6 +239,8 @@ private:
 	void draw_material_section(Node& model);
 	// Draws the icon of a material, its name (with an asterisk if it has unsaved changes), and a line of detail below it
 	void draw_material_header(const Material& material, const std::string& detail);
+	// Logs that a material was assigned to a model, or (with no material) that its assigned material was removed
+	void log_material_assignment(const Node& model, const std::shared_ptr<Material>& material) const;
 	// Draws a control for each parameter of the shaders of the materials that draw a model with meshes (the color and the
 	// opacity first), with the value that the model is drawn with. A control changes the model's own value (its override),
 	// never the material's, and is disabled, with the reason, when the materials block the parameter. A button removes
