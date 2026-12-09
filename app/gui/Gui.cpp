@@ -1964,10 +1964,7 @@ void GUI::draw_object_parameter_controls(Node& model)
 	{
 		ImGui::PushID(parameter.name.c_str());
 		ImGui::BeginDisabled(!parameter.disabled_reason.empty());
-		std::string label = parameter.name;
-		if (parameter.name == Material::COLOR_PARAMETER || parameter.name == Material::OPACITY_PARAMETER)
-			label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
-		ImGui::TextUnformatted(label.c_str());
+		ImGui::TextUnformatted(String_Utils::to_sentence_case(parameter.name).c_str());
 		Material_Value value = parameter.value;
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		if (draw_parameter_value_control(parameter.name, value))
@@ -2179,7 +2176,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 		// the button
 		if (!is_set)
 		{
-			ImGui::TextDisabled("%s (not set: default)", parameter_name.c_str());
+			ImGui::TextDisabled("%s (not set: default)", String_Utils::to_sentence_case(parameter_name).c_str());
 			ImGui::SameLine(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH + ImGui::GetCursorPosX());
 			if (ImGui::Button("Set", ImVec2{ BUTTON_WIDTH, 0.0f }))
 			{
@@ -2192,7 +2189,8 @@ void GUI::draw_material_parameter_controls(Material& material)
 		}
 
 		// the control of the parameter, by the type of its value
-		ImGui::TextUnformatted(is_used ? parameter_name.c_str() : (parameter_name + " (not used by the shader)").c_str());
+		const std::string label = String_Utils::to_sentence_case(parameter_name);
+		ImGui::TextUnformatted(is_used ? label.c_str() : (label + " (not used by the shader)").c_str());
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH - ImGui::GetStyle().ItemSpacing.x);
 		const bool changed = draw_parameter_value_control(parameter_name, value);
 		if (changed)
@@ -2217,7 +2215,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 		if (all_parameters.contains(parameter_name))
 			continue;
 		ImGui::PushID(parameter_name.c_str());
-		ImGui::TextDisabled("%s (not used by the shader)", parameter_name.c_str());
+		ImGui::TextDisabled("%s (not used by the shader)", String_Utils::to_sentence_case(parameter_name).c_str());
 		draw_override_check_box(parameter_name);
 		ImGui::PopID();
 	}
