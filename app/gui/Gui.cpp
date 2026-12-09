@@ -1981,7 +1981,26 @@ void GUI::draw_object_parameter_controls(Node& model)
 	{
 		ImGui::PushID(parameter.name.c_str());
 		ImGui::BeginDisabled(!parameter.disabled_reason.empty());
-		ImGui::TextUnformatted(String_Utils::to_sentence_case(parameter.name).c_str());
+		// the label of a parameter that the model overrides has the accent color, with a button that removes the override
+		// (the value of the material is written below the control)
+		const std::string label = String_Utils::to_sentence_case(parameter.name);
+		if (parameter.is_overridden)
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+			ImGui::TextUnformatted(label.c_str());
+			ImGui::PopStyleColor();
+			ImGui::SetItemTooltip("The model has its own value: the material gives another");
+			ImGui::SameLine(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH + ImGui::GetCursorPosX());
+			if (ImGui::Button("Reset", ImVec2{ BUTTON_WIDTH, 0.0f }))
+			{
+				model.remove_material_override(parameter.name);
+				std::cout << "[INFO::GUI::draw_object_parameter_controls] Removed the override '" << parameter.name << "' of the node '"
+						  << model.get_name() << "' (id " << model.get_id() << "): its materials give the value" << std::endl;
+			}
+			ImGui::SetItemTooltip("The model is drawn with the value of its material again");
+		}
+		else
+			ImGui::TextUnformatted(label.c_str());
 		Material_Value value = parameter.value;
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		if (draw_parameter_value_control(parameter.name, value))
@@ -1991,6 +2010,8 @@ void GUI::draw_object_parameter_controls(Node& model)
 				"'" + parameter.name + "' of the node '" + model.get_name() + "' (id " + std::to_string(model.get_id()) + ")";
 		}
 		ImGui::EndDisabled();
+		if (parameter.is_overridden)
+			ImGui::TextDisabled("Material: %s", Object_Parameters::describe_value(parameter.name, parameter.material_value).c_str());
 		if (!parameter.disabled_reason.empty())
 		{
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -1998,6 +2019,18 @@ void GUI::draw_object_parameter_controls(Node& model)
 			ImGui::PopStyleColor();
 		}
 		ImGui::PopID();
+	}
+
+	// what the model overrides, as a whole (the controls above mark each one)
+	if (!parameters.empty())
+	{
+		const std::size_t overridden_count = Object_Parameters::count_overridden(parameters);
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		if (overridden_count > 0)
+			ImGui::TextWrapped("The model overrides %zu of %zu parameters.", overridden_count, parameters.size());
+		else
+			ImGui::TextWrapped("No overrides: the model is drawn with the values of its materials.");
+		ImGui::PopStyleColor();
 	}
 
 	// button that removes every override of the model, so that its materials give all the values again
@@ -2023,7 +2056,7 @@ bool GUI::draw_parameter_value_control(const std::string& parameter_name, Materi
 {
 	// the control of a parameter, by the type of its value (vectors whose name contains "color" are colors, and the
 	// opacity goes from 0 to 1)
-	const bool is_color = parameter_name.find("color") != std::string::npos;
+	const bool is_color = Object_Parameters::is_color(parameter_name, value);
 	if (auto* float_value = std::get_if<float>(&value))
 		return parameter_name == Material::OPACITY_PARAMETER
 			? ImGui::DragFloat("##Value", float_value, OPACITY_SPEED, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)

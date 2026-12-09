@@ -164,3 +164,41 @@ TEST(ObjectParametersTest, JoinsTheParametersOfSeveralShaders)
 	EXPECT_EQ(parameters[1].name, "roughness");
 	EXPECT_EQ(parameters[1].material, &second);
 }
+
+TEST(ObjectParametersTest, CountsTheParametersThatTheObjectOverrides)
+{
+	Material material{ "Test", nullptr };
+	material.set_is_override_allowed("opacity", false);
+	const Material_Parameters overrides{ { "shininess", 64.0f }, { "opacity", 0.5f }, { "double_sided", 1.0f } };
+
+	const auto parameters = from_sources({ { &material, shader_parameters() } }, overrides);
+
+	// the opacity is blocked, and the flag has a value of another type: only the shininess counts
+	EXPECT_EQ(Object_Parameters::count_overridden(parameters), 1u);
+	EXPECT_EQ(Object_Parameters::count_overridden(from_sources({ { &material, shader_parameters() } }, {})), 0u);
+	EXPECT_EQ(Object_Parameters::count_overridden({}), 0u);
+}
+
+TEST(ObjectParametersTest, RecognizesTheColorsByTheirNameAndType)
+{
+	EXPECT_TRUE(Object_Parameters::is_color("color", glm::vec3{ 1.0f }));
+	EXPECT_TRUE(Object_Parameters::is_color("specular_color", glm::vec4{ 1.0f }));
+	EXPECT_FALSE(Object_Parameters::is_color("color", 1.0f));
+	EXPECT_FALSE(Object_Parameters::is_color("color", glm::vec2{ 1.0f }));
+	EXPECT_FALSE(Object_Parameters::is_color("offset", glm::vec3{ 1.0f }));
+}
+
+TEST(ObjectParametersTest, DescribesTheValuesForALabel)
+{
+	EXPECT_EQ(Object_Parameters::describe_value("shininess", 32.0f), "32.000");
+	EXPECT_EQ(Object_Parameters::describe_value("opacity", 0.5f), "0.500");
+	EXPECT_EQ(Object_Parameters::describe_value("double_sided", true), "On");
+	EXPECT_EQ(Object_Parameters::describe_value("double_sided", false), "Off");
+	EXPECT_EQ(Object_Parameters::describe_value("offset", glm::vec2{ 1.0f, 2.5f }), "1.000, 2.500");
+	EXPECT_EQ(Object_Parameters::describe_value("offset", glm::vec3{ 1.0f, 2.0f, 3.0f }), "1.000, 2.000, 3.000");
+	EXPECT_EQ(Object_Parameters::describe_value("offset", glm::vec4{ 1.0f, 2.0f, 3.0f, 4.0f }), "1.000, 2.000, 3.000, 4.000");
+	EXPECT_EQ(Object_Parameters::describe_value("color", glm::vec3{ 0.8f, 0.0f, 1.0f }), "R 204, G 0, B 255");
+	EXPECT_EQ(Object_Parameters::describe_value("color", glm::vec4{ 1.0f, 0.5f, 0.0f, 1.0f }), "R 255, G 128, B 0, A 255");
+	// a channel outside of 0 to 1 is kept within the range
+	EXPECT_EQ(Object_Parameters::describe_value("color", glm::vec3{ 2.0f, -1.0f, 0.0f }), "R 255, G 0, B 0");
+}

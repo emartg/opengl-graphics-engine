@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,4 +49,12 @@ public:
 	// them; a material without a shader has none)
 	static std::vector<Object_Parameter>
 	get_parameters(const std::vector<std::shared_ptr<Material>>& materials, const Material_Parameters& overrides);
+	// Returns how many of the parameters are overridden by the object (and allowed by its materials)
+	static std::size_t count_overridden(const std::vector<Object_Parameter>& parameters);
+	// Returns true if the value of a parameter is a color (a vector of 3 or 4 floats whose name contains "color"), which an
+	// application edits with a color editor and shows in 0 to 255
+	static bool is_color(const std::string& parameter_name, const Material_Value& value);
+	// Returns the value of a parameter as text for a label: a float with 3 decimals, a boolean as "On" or "Off", a color as
+	// its channels from 0 to 255 ("R 204, G 204, B 204", and "A" for a fourth one), and other vectors as their components
+	static std::string describe_value(const std::string& parameter_name, const Material_Value& value);
 };

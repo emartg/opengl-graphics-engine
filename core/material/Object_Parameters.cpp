@@ -8,7 +8,12 @@
 
 #include "Object_Parameters.h"
 
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
 #include <set>
+#include <sstream>
+#include <variant>
 
 #include "../shader/Shader.h"
 
@@ -73,4 +78,49 @@ Object_Parameters::get_parameters(const std::vector<std::shared_ptr<Material>>& 
 		if (material && material->get_shader())
 			sources.push_back({ material.get(), Material::get_shader_parameters(*material->get_shader()) });
 	return get_parameters(sources, overrides);
+}
+
+std::size_t Object_Parameters::count_overridden(const std::vector<Object_Parameter>& parameters)
+{
+	return static_cast<std::size_t>(
+		std::count_if(parameters.begin(), parameters.end(), [](const Object_Parameter& parameter) { return parameter.is_overridden; }));
+}
+
+bool Object_Parameters::is_color(const std::string& parameter_name, const Material_Value& value)
+{
+	return parameter_name.find("color") != std::string::npos &&
+		(std::holds_alternative<glm::vec3>(value) || std::holds_alternative<glm::vec4>(value));
+}
+
+std::string Object_Parameters::describe_value(const std::string& parameter_name, const Material_Value& value)
+{
+	std::ostringstream text;
+	text << std::fixed << std::setprecision(3);
+	// a channel of a color from 0 to 1 as a whole number from 0 to 255
+	const auto channel = [](float component) {
+		return std::lround(std::clamp(component, 0.0f, 1.0f) * 255.0f);
+	};
+
+	if (const auto* float_value = std::get_if<float>(&value))
+		text << *float_value;
+	else if (const auto* bool_value = std::get_if<bool>(&value))
+		text << (*bool_value ? "On" : "Off");
+	else if (const auto* vec2_value = std::get_if<glm::vec2>(&value))
+		text << vec2_value->x << ", " << vec2_value->y;
+	else if (const auto* vec3_value = std::get_if<glm::vec3>(&value))
+	{
+		if (is_color(parameter_name, value))
+			text << "R " << channel(vec3_value->x) << ", G " << channel(vec3_value->y) << ", B " << channel(vec3_value->z);
+		else
+			text << vec3_value->x << ", " << vec3_value->y << ", " << vec3_value->z;
+	}
+	else if (const auto* vec4_value = std::get_if<glm::vec4>(&value))
+	{
+		if (is_color(parameter_name, value))
+			text << "R " << channel(vec4_value->x) << ", G " << channel(vec4_value->y) << ", B " << channel(vec4_value->z) << ", A "
+				 << channel(vec4_value->w);
+		else
+			text << vec4_value->x << ", " << vec4_value->y << ", " << vec4_value->z << ", " << vec4_value->w;
+	}
+	return text.str();
 }
