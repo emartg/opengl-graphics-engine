@@ -8,7 +8,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype> // for std::tolower
+#include <cctype> // for std::tolower and std::toupper
 #include <cmath>  // for std::abs and std::lround
 #include <cstdint>
 #include <filesystem>
@@ -39,6 +39,7 @@
 #include "core/shader/Shader_Library.h"
 #include "core/material/Material.h"
 #include "core/material/Material_Library.h"
+#include "core/material/Object_Parameters.h"
 #include "core/texture/Texture.h"
 #include "core/utils/string/String_Utils.h"
 
@@ -1915,7 +1916,7 @@ void GUI::draw_material_section(Node& model)
 	else
 		ImGui::TextDisabled("A change applies to all of them.");
 
-	draw_model_appearance_controls(model);
+	draw_object_parameter_controls(model);
 }
 
 void GUI::draw_material_header(const Material& material, const std::string& detail)
@@ -1937,7 +1938,7 @@ void GUI::draw_material_header(const Material& material, const std::string& deta
 }
 
 
-void GUI::draw_model_appearance_controls(Node& model)
+void GUI::draw_object_parameter_controls(Node& model)
 {
 	// the materials that draw the meshes of the model (the one of the model, their own, or the default one), each once
 	const Renderer*                        renderer = Core::get_instance()->get_renderer();
@@ -1951,69 +1952,64 @@ void GUI::draw_model_appearance_controls(Node& model)
 	if (materials.empty())
 		return;
 
-	// the material whose value of a parameter a control shows: the first one that lets the model change it (its shader
-	// has the parameter, and it does not block it). Without one, the first material, with the reason why the control is
-	// disabled
-	struct Shown_Material
+	// what the model can change: the parameters of the shaders of its materials, with the value that it is drawn with
+	const Material_Parameters           overrides  = model.get_material_overrides();
+	const std::vector<Object_Parameter> parameters = Object_Parameters::get_parameters(materials, overrides);
+	if (parameters.empty())
+		ImGui::TextDisabled("The shaders have no material parameters.");
+
+	// each control shows the value that the model is drawn with, and changes the model's own (its override), never the
+	// material's. A parameter that a material blocks is disabled, with the reason
+	for (const auto& parameter : parameters)
 	{
-		const Material* material;
-		std::string     disabled_reason; // empty if the model can change the parameter
-	};
-	const auto find_shown_material = [&materials](const char* parameter_name) {
-		bool is_in_a_shader{ false };
-		for (const auto& material : materials)
+		ImGui::PushID(parameter.name.c_str());
+		ImGui::BeginDisabled(!parameter.disabled_reason.empty());
+		std::string label = parameter.name;
+		if (parameter.name == Material::COLOR_PARAMETER || parameter.name == Material::OPACITY_PARAMETER)
+			label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+		ImGui::TextUnformatted(label.c_str());
+		Material_Value value = parameter.value;
+		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+		if (draw_parameter_value_control(parameter.name, value))
+			model.set_material_override(parameter.name, value);
+		ImGui::EndDisabled();
+		if (!parameter.disabled_reason.empty())
 		{
-			const auto& shader = material->get_shader();
-			if (!shader || !Material::get_shader_parameters(*shader).contains(parameter_name))
-				continue;
-			is_in_a_shader = true;
-			if (material->is_override_allowed(parameter_name))
-				return Shown_Material{ material.get(), {} };
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("%s", parameter.disabled_reason.c_str());
+			ImGui::PopStyleColor();
 		}
-		const std::string& name = materials.front()->get_name();
-		return Shown_Material{ materials.front().get(),
-							   is_in_a_shader ? "Blocked by the material \"" + name + "\""
-											  : "The shader of \"" + name + "\" has no " + parameter_name };
-	};
-	// writes why the control above is disabled, if it is
-	const auto draw_disabled_reason = [](const std::string& reason) {
-		if (reason.empty())
-			return;
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::TextWrapped("%s", reason.c_str());
-		ImGui::PopStyleColor();
-	};
-
-	// each control shows the value that the model is drawn with, and changes the model's own (its override)
-	const Shown_Material color_material = find_shown_material(Material::COLOR_PARAMETER);
-	glm::vec3            color          = color_material.material->get_color(model.get_material_overrides());
-	ImGui::BeginDisabled(!color_material.disabled_reason.empty());
-	if (draw_color_control("Color", color))
-		model.set_material_override(Material::COLOR_PARAMETER, color);
-	ImGui::EndDisabled();
-	draw_disabled_reason(color_material.disabled_reason);
-
-	const Shown_Material opacity_material = find_shown_material(Material::OPACITY_PARAMETER);
-	float                opacity          = opacity_material.material->get_opacity(model.get_material_overrides());
-	ImGui::Text("Opacity");
-	ImGui::BeginDisabled(!opacity_material.disabled_reason.empty());
-	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-	if (ImGui::DragFloat("##Opacity", &opacity, OPACITY_SPEED, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
-		model.set_material_override(Material::OPACITY_PARAMETER, opacity);
-	ImGui::EndDisabled();
-	draw_disabled_reason(opacity_material.disabled_reason);
-
-	// button that removes the model's own color and opacity, so that its materials give them again
-	const Material_Parameters& overrides = model.get_material_overrides();
-	const bool has_own_appearance        = overrides.contains(Material::COLOR_PARAMETER) || overrides.contains(Material::OPACITY_PARAMETER);
-	ImGui::BeginDisabled(!has_own_appearance);
-	if (ImGui::Button("Reset Color and Opacity", ImVec2{ ImGui::GetContentRegionAvail().x, 0.0f }))
-	{
-		model.remove_material_override(Material::COLOR_PARAMETER);
-		model.remove_material_override(Material::OPACITY_PARAMETER);
+		ImGui::PopID();
 	}
-	ImGui::SetItemTooltip("The model is drawn with the color and the opacity of its material again");
+
+	// button that removes every override of the model, so that its materials give all the values again
+	ImGui::BeginDisabled(overrides.empty());
+	if (ImGui::Button("Reset to Material", ImVec2{ ImGui::GetContentRegionAvail().x, 0.0f }))
+	{
+		for (const auto& [parameter_name, value] : overrides) model.remove_material_override(parameter_name);
+	}
+	ImGui::SetItemTooltip("The model is drawn with the values of its materials again");
 	ImGui::EndDisabled();
+}
+
+bool GUI::draw_parameter_value_control(const std::string& parameter_name, Material_Value& value)
+{
+	// the control of a parameter, by the type of its value (vectors whose name contains "color" are colors, and the
+	// opacity goes from 0 to 1)
+	const bool is_color = parameter_name.find("color") != std::string::npos;
+	if (auto* float_value = std::get_if<float>(&value))
+		return parameter_name == Material::OPACITY_PARAMETER
+			? ImGui::DragFloat("##Value", float_value, OPACITY_SPEED, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)
+			: ImGui::DragFloat("##Value", float_value, 0.01f * std::max(1.0f, std::abs(*float_value)));
+	if (auto* bool_value = std::get_if<bool>(&value))
+		return ImGui::Checkbox("##Value", bool_value);
+	if (auto* vec2_value = std::get_if<glm::vec2>(&value))
+		return ImGui::DragFloat2("##Value", &vec2_value->x, 0.01f);
+	if (auto* vec3_value = std::get_if<glm::vec3>(&value))
+		return is_color ? ImGui::ColorEdit3("##Value", &vec3_value->x) : ImGui::DragFloat3("##Value", &vec3_value->x, 0.01f);
+	if (auto* vec4_value = std::get_if<glm::vec4>(&value))
+		return is_color ? ImGui::ColorEdit4("##Value", &vec4_value->x) : ImGui::DragFloat4("##Value", &vec4_value->x, 0.01f);
+	return false;
 }
 
 void GUI::draw_create_material_popup()
@@ -2195,24 +2191,10 @@ void GUI::draw_material_parameter_controls(Material& material)
 			continue;
 		}
 
-		// the control of the parameter, by the type of its value (vectors whose name contains "color" are colors, and the
-		// opacity goes from 0 to 1)
+		// the control of the parameter, by the type of its value
 		ImGui::TextUnformatted(is_used ? parameter_name.c_str() : (parameter_name + " (not used by the shader)").c_str());
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH - ImGui::GetStyle().ItemSpacing.x);
-		const bool is_color = parameter_name.find("color") != std::string::npos;
-		bool       changed  = false;
-		if (auto* float_value = std::get_if<float>(&value))
-			changed = parameter_name == Material::OPACITY_PARAMETER
-				? ImGui::DragFloat("##Value", float_value, OPACITY_SPEED, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)
-				: ImGui::DragFloat("##Value", float_value, 0.01f * std::max(1.0f, std::abs(*float_value)));
-		else if (auto* bool_value = std::get_if<bool>(&value))
-			changed = ImGui::Checkbox("##Value", bool_value);
-		else if (auto* vec2_value = std::get_if<glm::vec2>(&value))
-			changed = ImGui::DragFloat2("##Value", &vec2_value->x, 0.01f);
-		else if (auto* vec3_value = std::get_if<glm::vec3>(&value))
-			changed = is_color ? ImGui::ColorEdit3("##Value", &vec3_value->x) : ImGui::DragFloat3("##Value", &vec3_value->x, 0.01f);
-		else if (auto* vec4_value = std::get_if<glm::vec4>(&value))
-			changed = is_color ? ImGui::ColorEdit4("##Value", &vec4_value->x) : ImGui::DragFloat4("##Value", &vec4_value->x, 0.01f);
+		const bool changed = draw_parameter_value_control(parameter_name, value);
 		if (changed)
 		{
 			material.set_parameter(parameter_name, value);

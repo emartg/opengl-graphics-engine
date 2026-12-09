@@ -234,6 +234,27 @@ TEST(MaterialTest, PassesOverAColorOrAnOpacityOfAnotherType)
 	EXPECT_EQ(other.get_opacity(), 1.0f);
 }
 
+TEST(MaterialTest, GivesTheValueOfAnyParameterFromTheObjectTheMaterialOrTheShader)
+{
+	Material             material{ "Test", make_shader({ { "shininess", 4.0f } }) };
+	const Material_Value fallback{ 1.0f };
+
+	// the shader's default, then the material's own value, then the object's
+	EXPECT_EQ(material.get_parameter_value("shininess", fallback), Material_Value{ 4.0f });
+	material.set_parameter("shininess", 8.0f);
+	EXPECT_EQ(material.get_parameter_value("shininess", fallback), Material_Value{ 8.0f });
+	EXPECT_EQ(material.get_parameter_value("shininess", fallback, { { "shininess", 16.0f } }), Material_Value{ 16.0f });
+
+	// a blocked override, or one of another type, is passed over
+	EXPECT_EQ(material.get_parameter_value("shininess", fallback, { { "shininess", true } }), Material_Value{ 8.0f });
+	material.set_is_override_allowed("shininess", false);
+	EXPECT_EQ(material.get_parameter_value("shininess", fallback, { { "shininess", 16.0f } }), Material_Value{ 8.0f });
+
+	// nothing gives it: the fallback
+	EXPECT_EQ(material.get_parameter_value("roughness", fallback), fallback);
+	EXPECT_EQ(material.get_parameter_value("shininess", Material_Value{ glm::vec2{ 0.0f } }), Material_Value{ glm::vec2{ 0.0f } });
+}
+
 // Instancing
 // ----------
 TEST(MaterialTest, CanDrawWithInstancingAnObjectThatOverridesOnlyItsColorAndOpacity)

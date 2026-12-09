@@ -22,7 +22,7 @@ A **modular, extensible 3D graphics engine** built from scratch with OpenGL 4.5.
 - **Color Picking & Outlining** - Click-to-select objects using off-screen color encoding; selected objects are highlighted with a depth-aware outline.
 - **ImGui Editor** - Rich GUI panels, arranged in a left and a right side bar around the view of the scene:
   - *Scene Graph* - tree view with drag-and-drop reparenting.
-  - *Properties* - real-time editing of transforms, light parameters, etc., and a material section for each model: its material, with its color and opacity.
+  - *Properties* - real-time editing of transforms, light parameters, etc., and a material section for each model: its material, with the parameters of its shader, which the model can change for itself.
   - *Debug* - visualisation modes (Normal, Inverted Colors, Picking Colors, Grid Overlay) and performance stats.
   - *Assets* - browse the folders and assets of the assets directory (whose path on disk the panel shows) as a grid of icons or as a list, select them, and create, rename, move (by dragging), duplicate, and delete folders and assets; create materials and import models (with the files that they refer to), skyboxes, and textures by copying them into the assets; double-click a material to edit it; drag a model, a shape, or a light onto the scene to place it, a skybox to use it, and a material onto a model (in the scene or in the *Scene Graph*) to give it to that model.
   - *Material Editor* - create, duplicate, rename, and edit materials (parameters, which of them objects cannot override, textures, environment map) while the scene is rendered with them, and save them to (or reload them from) their descriptor files.
