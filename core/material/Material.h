@@ -108,6 +108,11 @@ public:
 	// object's opacity if the material allows it, else the material's, else the shader's default, else 1 (opaque). A
 	// value that is not a float is passed over
 	float get_opacity(const Material_Parameters& overrides = {}) const;
+	// Returns the value that an object is drawn with for a parameter, given the parameters that the object overrides: the
+	// object's value if the material allows it, else the material's, else the shader's default, else the fallback. A value
+	// of another type than the fallback's is passed over (so the fallback also gives the type of the parameter)
+	Material_Value
+	get_parameter_value(const std::string& parameter_name, const Material_Value& fallback, const Material_Parameters& overrides = {}) const;
 	// Returns true if every override that the material allows, among the given ones, is one that each instance of an
 	// instanced draw call carries (the color and the opacity), so that the object can be drawn with instancing
 	bool can_instance_overrides(const Material_Parameters& overrides) const;

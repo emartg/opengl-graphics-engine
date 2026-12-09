@@ -190,6 +190,26 @@ float Material::get_opacity(const Material_Parameters& overrides) const
 	return get_value_in_effect(OPACITY_PARAMETER, overrides, 1.0f);
 }
 
+Material_Value
+Material::get_parameter_value(const std::string& parameter_name, const Material_Value& fallback, const Material_Parameters& overrides) const
+{
+	// the value that a set of values has for the parameter, if it has the type of the fallback
+	const auto find_in = [&](const Material_Parameters& values) -> const Material_Value* {
+		const auto it = values.find(parameter_name);
+		return it != values.end() && it->second.index() == fallback.index() ? &it->second : nullptr;
+	};
+
+	if (is_override_allowed(parameter_name))
+		if (const Material_Value* value = find_in(overrides))
+			return *value;
+	if (const Material_Value* value = find_in(parameters))
+		return *value;
+	if (shader)
+		if (const Material_Value* value = find_in(shader->get_parameter_defaults()))
+			return *value;
+	return fallback;
+}
+
 bool Material::can_instance_overrides(const Material_Parameters& overrides) const
 {
 	return std::all_of(overrides.begin(), overrides.end(), [this](const auto& override_entry) {

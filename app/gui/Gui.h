@@ -233,15 +233,20 @@ private:
 	// Draws controls for a model
 	void draw_model_controls(Node* model);
 	// Draws the material section of the Properties window for a model: the material that is assigned to it, or the ones
-	// that its meshes are drawn with, with the buttons that edit and clear it, and its color and opacity. A group has no
+	// that its meshes are drawn with, with the buttons that edit and clear it, and the parameters that the model can change. A group has no
 	// material, and the section says so
 	void draw_material_section(Node& model);
 	// Draws the icon of a material, its name (with an asterisk if it has unsaved changes), and a line of detail below it
 	void draw_material_header(const Material& material, const std::string& detail);
-	// Draws the color and the opacity that a model with meshes is drawn with, which change the model's own
-	// (its overrides), and a button that removes them. A control is disabled, with the reason, when no material of the
-	// model lets it change the value
-	void draw_model_appearance_controls(Node& model);
+	// Draws a control for each parameter of the shaders of the materials that draw a model with meshes (the color and the
+	// opacity first), with the value that the model is drawn with. A control changes the model's own value (its override),
+	// never the material's, and is disabled, with the reason, when the materials block the parameter. A button removes
+	// every override of the model
+	void draw_object_parameter_controls(Node& model);
+	// Draws the control of a material parameter by the type of its value (a drag field, a check box, or a color editor),
+	// with the width that was set for the next item. Returns true if the value changed. Shared by the Material Editor and
+	// the Properties window
+	bool draw_parameter_value_control(const std::string& parameter_name, Material_Value& value);
 
 	// Draws a pop-up modal window to create a new material with a shader of the shader library
 	void draw_create_material_popup();
