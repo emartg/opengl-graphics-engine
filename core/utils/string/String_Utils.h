@@ -60,6 +60,10 @@ public:
 	// - Capitalizes the first letter of each word (title case)
 	static std::string to_clean_display_name(const std::string& filename);
 
+	// Converts a name of the code (e.g., a material parameter such as "double_sided") to a label in sentence case:
+	// underscores become spaces and the first letter is capitalized ("Double sided"). The rest keeps its case
+	static std::string to_sentence_case(const std::string& name);
+
 	// Returns true if the text is a valid GLSL identifier that a program can declare (e.g., the name of a member
 	// of a uniform struct): a letter or underscore followed by letters, digits, or underscores, which does not
 	// start with the reserved "gl_" prefix nor contain two consecutive underscores (also reserved)

@@ -111,6 +111,15 @@ std::string String_Utils::to_clean_display_name(const std::string& filename)
 	return name;
 }
 
+std::string String_Utils::to_sentence_case(const std::string& name)
+{
+	std::string label = name;
+	std::replace(label.begin(), label.end(), '_', ' ');
+	if (!label.empty())
+		label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+	return label;
+}
+
 bool String_Utils::is_glsl_identifier(const std::string& text)
 {
 	// the first character must be a letter or an underscore, and the rest letters, digits, or underscores

@@ -14,6 +14,16 @@
 
 // Case Conversion
 // ---------------
+TEST(StringUtilsTest, ToSentenceCaseCapitalizesTheFirstLetterAndReplacesUnderscores)
+{
+	EXPECT_EQ(String_Utils::to_sentence_case("shininess"), "Shininess");
+	EXPECT_EQ(String_Utils::to_sentence_case("double_sided"), "Double sided");
+	EXPECT_EQ(String_Utils::to_sentence_case("refraction_ratio_2"), "Refraction ratio 2");
+	EXPECT_EQ(String_Utils::to_sentence_case("Color"), "Color");
+	EXPECT_EQ(String_Utils::to_sentence_case("_x"), " x");
+	EXPECT_EQ(String_Utils::to_sentence_case(""), "");
+}
+
 TEST(StringUtilsTest, ToUppercaseConvertsOnlyLetters)
 {
 	EXPECT_EQ(String_Utils::to_uppercase("Point_Light 2"), "POINT_LIGHT 2");
