@@ -1886,13 +1886,19 @@ void GUI::draw_material_section(Node& model)
 	if (ImGui::BeginCombo("##Material", preview.c_str()))
 	{
 		if (ImGui::Selectable("Mesh Materials", !assigned))
+		{
 			model.set_material(nullptr);
+			log_material_assignment(model, nullptr);
+		}
 		ImGui::SetItemTooltip("Each mesh is drawn with its own material (e.g., an imported one) or the Default material");
 		for (const auto& library_material : material_library->get_materials())
 		{
 			const bool is_selected = library_material == assigned;
 			if (ImGui::Selectable(library_material->get_name().c_str(), is_selected))
+			{
 				model.set_material(library_material);
+				log_material_assignment(model, library_material);
+			}
 			if (is_selected)
 				ImGui::SetItemDefaultFocus();
 		}
@@ -1909,7 +1915,10 @@ void GUI::draw_material_section(Node& model)
 		ImGui::SameLine();
 		ImGui::BeginDisabled(!assigned);
 		if (ImGui::Button("Clear", ImVec2{ half_width, 0.0f }))
+		{
 			model.set_material(nullptr);
+			log_material_assignment(model, nullptr);
+		}
 		ImGui::SetItemTooltip("Removes the assigned material: each mesh is drawn with its own material or the Default material");
 		ImGui::EndDisabled();
 	}
@@ -1917,6 +1926,14 @@ void GUI::draw_material_section(Node& model)
 		ImGui::TextDisabled("A change applies to all of them.");
 
 	draw_object_parameter_controls(model);
+}
+
+void GUI::log_material_assignment(const Node& model, const std::shared_ptr<Material>& material) const
+{
+	std::cout << "[INFO::GUI::log_material_assignment] "
+			  << (material ? "Assigned the material '" + material->get_name() + "' to" : std::string{ "Removed the assigned material of" })
+			  << " the node '" << model.get_name() << "' (id " << model.get_id() << ")"
+			  << (material ? "" : ": its meshes use their own materials") << std::endl;
 }
 
 void GUI::draw_material_header(const Material& material, const std::string& detail)
@@ -1968,7 +1985,11 @@ void GUI::draw_object_parameter_controls(Node& model)
 		Material_Value value = parameter.value;
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		if (draw_parameter_value_control(parameter.name, value))
+		{
 			model.set_material_override(parameter.name, value);
+			pending_override_log =
+				"'" + parameter.name + "' of the node '" + model.get_name() + "' (id " + std::to_string(model.get_id()) + ")";
+		}
 		ImGui::EndDisabled();
 		if (!parameter.disabled_reason.empty())
 		{
@@ -1984,9 +2005,18 @@ void GUI::draw_object_parameter_controls(Node& model)
 	if (ImGui::Button("Reset to Material", ImVec2{ ImGui::GetContentRegionAvail().x, 0.0f }))
 	{
 		for (const auto& [parameter_name, value] : overrides) model.remove_material_override(parameter_name);
+		std::cout << "[INFO::GUI::draw_object_parameter_controls] Removed " << overrides.size() << " override(s) of the node '"
+				  << model.get_name() << "' (id " << model.get_id() << "): its materials give all its values" << std::endl;
 	}
 	ImGui::SetItemTooltip("The model is drawn with the values of its materials again");
 	ImGui::EndDisabled();
+
+	// a drag changes the value on every frame, so the override is logged once, when the control is let go
+	if (!pending_override_log.empty() && !ImGui::IsAnyItemActive())
+	{
+		std::cout << "[INFO::GUI::draw_object_parameter_controls] Changed the override " << pending_override_log << std::endl;
+		pending_override_log.clear();
+	}
 }
 
 bool GUI::draw_parameter_value_control(const std::string& parameter_name, Material_Value& value)
@@ -2314,6 +2344,15 @@ void GUI::set_material_editor_status(const std::string& status, bool is_error)
 {
 	material_editor_status          = status;
 	material_editor_status_is_error = is_error;
+
+	// the status is on screen only until the next action, so it is also logged (an error is a warning: it is a handled
+	// condition, and the smoke tests fail on any error line)
+	if (status.empty())
+		return;
+	if (is_error)
+		std::cerr << "[WARNING::GUI::set_material_editor_status] " << status << std::endl;
+	else
+		std::cout << "[INFO::GUI::set_material_editor_status] " << status << std::endl;
 }
 
 bool GUI::draw_color_control(const std::string& label, glm::vec3& color, bool show_label, float color_picker_width)
