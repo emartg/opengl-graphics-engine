@@ -1,0 +1,141 @@
+---
+config:
+  layout: elk
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
+  class:
+    useMaxWidth: false
+---
+%% Module: Core. Belongs to architecture_overview (the box Assets). The classes that know an assets directory, none of which needs an
+%% OpenGL context: the registry (it recognizes each file by its name, gives identifiers that survive rescans, and does the file
+%% operations, rewriting the texture paths of the materials that a move or a rename affects), the selection of a window, the importer
+%% (it plans what an import copies), the icons, and the node factory (it reads the shape and light descriptors and builds their nodes).
+%% The classes with a dashed border are detailed in another diagram: Material_Library in managers_subsystem. Node_Factory builds a Shape_Model or
+%% a Light (scene_entities_subsystem).
+%% legend: library,helper,data,dashed | composition,association,dependency
+classDiagram
+    direction LR
+    class Asset_Registry {
+        <<registry>>
+        -path root
+        -vector~Asset~ assets
+        -vector~path~ folders
+        +scan(root) bool
+        +create_folder(parent, name, created, error) bool
+        +rename(path, new_name, renamed, error) bool
+        +move(path, folder, moved, error) bool
+        +remove(path, error) bool
+        +import_files(files, folder, new_folder, created, error) bool
+        +duplicate(path, copy, error) bool
+        +get_move_error(path, folder) string
+        +find_users(path) vector~path~
+        +get_type_from_file(file)$ optional~Asset_Type~
+    }
+    class Asset {
+        <<struct>>
+        +uint32 id
+        +string name
+        +Asset_Type type
+        +path path
+    }
+    class Asset_Type {
+        <<enumeration>>
+        MATERIAL
+        MODEL
+        SHAPE
+        LIGHT
+        SKYBOX
+        TEXTURE
+    }
+    class Asset_Selection {
+        <<helper>>
+        -vector~string~ paths
+        -string anchor
+        +select(path)
+        +toggle(path)
+        +select_range(ordered_paths, path)
+        +retarget(old_path, new_path)
+        +get_top_level_paths()
+    }
+    class Asset_Importer {
+        <<static helper>>
+        +plan_model(model_file, error)$ Import_Plan
+        +plan_skybox(files, error)$ Import_Plan
+        +plan_textures(files, error)$ Import_Plan
+        +find_texture_file(directory, reference)$
+    }
+    class Import_Plan {
+        <<struct>>
+        +vector~Import_File~ files
+        +string new_folder
+        +path main_file
+        +vector~string~ warnings
+    }
+    class Asset_Icons {
+        <<static helper>>
+        +get_icon(type, light_type)$ Asset_Icon
+        +get_resource_path(icon)$ string
+    }
+    class Asset_Icon {
+        <<enumeration>>
+        FOLDER, MATERIAL, MODEL
+        SHAPE, SKYBOX, TEXTURE, LIGHT
+        DIRECTIONAL_LIGHT, POINT_LIGHT
+        SPOTLIGHT
+    }
+    class Node_Factory {
+        <<static helper>>
+        +parse_shape_descriptor(text, error)$
+        +parse_light_descriptor(text, error)$
+        +load_shape_descriptor(file, error)$
+        +load_light_descriptor(file, error)$
+        +create_shape(descriptor, position, units)$ Shape_Model
+        +create_light(descriptor, position, units)$ Light
+    }
+    class Shape_Descriptor {
+        <<struct>>
+        +string name
+        +Shape_Primitive primitive: CUBE, SPHERE, CYLINDER, PLANE
+        +optional~vec3~ size, color
+        +optional~float~ opacity
+        +bool is_two_sided
+    }
+    class Light_Descriptor {
+        <<struct>>
+        +string name
+        +Light_Type type
+        +vec3 ambient, diffuse, specular
+        +optional direction, range, gizmo_size
+        +float inner_cutoff, outer_cutoff
+    }
+    class Material_Library {
+        <<library>>
+        +write_descriptor(descriptor, dir)$ string
+    }
+    Asset_Registry *-- Asset : assets
+    Asset --> Asset_Type
+    Asset_Registry ..> Material_Library : rewrites material descriptors with
+    Asset_Importer ..> Import_Plan : returns
+    Asset_Icons ..> Asset_Icon : returns
+    Asset_Icons ..> Asset_Type
+    Node_Factory ..> Shape_Descriptor : reads
+    Node_Factory ..> Light_Descriptor : reads
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #8a6cc0'><span style='color:#ece4f7'>███</span></span>&nbsp; <b>Libraries and registries</b><br/><span style='border:1px solid #3d9a9a'><span style='color:#dcf0f0'>███</span></span>&nbsp; <b>Helpers</b> (no OpenGL context)<br/><span style='border:1px solid #8c8c8c'><span style='color:#f2f2f2'>███</span></span>&nbsp; <b>Data</b> (structs, enumerations, variants, geometry)<br/><span style='border:1px dashed #8c8c8c'><span style='color:#ffffff'>███</span></span>&nbsp; <b>Detailed in another diagram</b><br/><br/><b>Arrows</b><br/>• filled diamond: owns<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
+    style Asset_Registry fill:#ece4f7,stroke:#8a6cc0,stroke-width:2px
+    style Asset_Selection fill:#dcf0f0,stroke:#3d9a9a
+    style Asset_Importer fill:#dcf0f0,stroke:#3d9a9a
+    style Asset_Icons fill:#dcf0f0,stroke:#3d9a9a
+    style Node_Factory fill:#dcf0f0,stroke:#3d9a9a
+    style Asset fill:#f2f2f2,stroke:#8c8c8c
+    style Asset_Type fill:#f2f2f2,stroke:#8c8c8c
+    style Import_Plan fill:#f2f2f2,stroke:#8c8c8c
+    style Asset_Icon fill:#f2f2f2,stroke:#8c8c8c
+    style Shape_Descriptor fill:#f2f2f2,stroke:#8c8c8c
+    style Light_Descriptor fill:#f2f2f2,stroke:#8c8c8c
+    style Material_Library fill:#ece4f7,stroke:#8a6cc0,stroke-dasharray:6 4

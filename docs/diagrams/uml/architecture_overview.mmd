@@ -7,15 +7,19 @@ config:
     fontSize: 16px
     lineColor: "#44546a"
     edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
   class:
     useMaxWidth: false
 ---
 %% Overview of the engine as a UML class diagram: the modules (the stereotype of each block starts with its module: App, Platform, or Core)
-%% and how they relate. The subsystem diagrams of this folder detail the blocks that group classes: managers_subsystem ("Managers and
-%% Libraries"), rendering_and_gui_subsystem (Renderer, GLFW_Renderer, Gui_Layer, GUI, Assets_Window, and "Assets"),
-%% scene_entities_subsystem ("Scene Entities"), and utilities_and_geometry_data ("Utilities and Geometry Data").
+%% and how they relate. The other diagrams of this folder detail its blocks: rendering_subsystem (Renderer, GLFW_Renderer, Gui_Layer),
+%% gui_subsystem (GUI, Assets_Window), assets_subsystem ("Assets"), managers_subsystem ("Managers and Libraries"),
+%% scene_entities_subsystem ("Scene Entities"), material_model ("Shaders and Materials"), and utilities_and_geometry_data
+%% ("Utilities and Geometry Data").
+%% legend: app,platform,core,manager,library,entity,helper | inheritance,realization,composition,aggregation,association,dependency
 classDiagram
-    direction LR
+    direction TB
     class Application {
         <<App, entry point>>
         +main()
@@ -28,11 +32,12 @@ classDiagram
     class Assets_Window {
         <<App, window>>
         +draw(...)
+        +place_dropped_asset()
     }
     class GLFW_Renderer {
         <<Platform, implementation>>
-        +poll_io_events()
-        +swap_buffers()
+        +wait_for_events()
+        +set_gui_layer(gui_layer)
     }
     class Gui_Layer {
         <<Platform, interface>>
@@ -46,6 +51,7 @@ classDiagram
         +init() bool
         +run(max_frames)
         +shutdown()
+        +set_scene_viewport(viewport)
     }
     class Renderer {
         <<Core, abstract>>
@@ -55,34 +61,38 @@ classDiagram
     }
     class Managers_and_Libraries["Managers and Libraries"] {
         <<Core, subsystem>>
-        Scene_Manager
-        Node_Manager
-        Selection_Manager
-        Input_Manager
-        Shader_Library
-        Material_Library
+        Scene_Manager, Node_Manager
+        Selection_Manager, Input_Manager
+        Shader_Library, Material_Library
+        Camera_Controller
     }
     class Scene_Entities["Scene Entities"] {
         <<Core, subsystem>>
         Node, Model, Light, Camera
-        Shader, Texture, Mesh
+        Mesh, Mesh_Geometry
+    }
+    class Shaders_and_Materials["Shaders and Materials"] {
+        <<Core, subsystem>>
+        Shader, Texture, Material
+        Object_Parameters
     }
     class Assets {
         <<Core, subsystem>>
-        Asset_Registry
-        Asset_Selection
+        Asset_Registry, Asset_Selection
+        Asset_Importer, Asset_Icons
+        Node_Factory
     }
     class Utilities["Utilities and Geometry Data"] {
         <<Core, subsystem>>
-        Random, String_Utils
-        File_System_Utils
-        Bounding_Box, Frustum
-        Line, header data
+        String_Utils, File_System_Utils
+        Random, Shader_Preprocessor
+        Bounding_Box, Frustum, Ray
+        Primitive_Meshes, Line, header data
     }
     Application ..> GLFW_Renderer : creates
     Application ..> GUI : creates
     Application --> Core : initializes, runs
-    Core *-- Renderer : owns
+    Core o-- Renderer : renderer
     Core *-- Managers_and_Libraries : owns
     Core ..> Utilities : uses
     GLFW_Renderer --|> Renderer
@@ -91,5 +101,22 @@ classDiagram
     GUI *-- Assets_Window : owns
     Assets_Window *-- Assets : owns
     Renderer ..> Scene_Entities : draws
+    Renderer ..> Shaders_and_Materials : binds
     GUI ..> Managers_and_Libraries : edits
     Managers_and_Libraries o-- Scene_Entities : holds
+    Managers_and_Libraries o-- Shaders_and_Materials : holds
+    Scene_Entities --> Shaders_and_Materials : drawn with
+    Assets ..> Scene_Entities : builds shapes and lights
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #c2557f'><span style='color:#fbe4ef'>███</span></span>&nbsp; <b>App</b> (the sample editor)<br/><span style='border:1px solid #9c7f4f'><span style='color:#efe6d8'>███</span></span>&nbsp; <b>Platform</b> (window, input, GUI layer)<br/><span style='border:1px solid #4a7ab0'><span style='color:#dbe9f6'>███</span></span>&nbsp; <b>Engine core</b> (Core and Renderer)<br/><span style='border:1px solid #5e9c3a'><span style='color:#e2f0d9'>███</span></span>&nbsp; <b>Managers</b><br/><span style='border:1px solid #8a6cc0'><span style='color:#ece4f7'>███</span></span>&nbsp; <b>Libraries and registries</b><br/><span style='border:1px solid #c9a227'><span style='color:#fff2cc'>███</span></span>&nbsp; <b>Scene entities and materials</b><br/><span style='border:1px solid #3d9a9a'><span style='color:#dcf0f0'>███</span></span>&nbsp; <b>Helpers</b> (no OpenGL context)<br/><br/><b>Arrows</b><br/>• hollow triangle: derives from<br/>• dashed, hollow triangle: implements<br/>• filled diamond: owns<br/>• hollow diamond: holds<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
+    style Application fill:#fbe4ef,stroke:#c2557f
+    style GUI fill:#fbe4ef,stroke:#c2557f
+    style Assets_Window fill:#fbe4ef,stroke:#c2557f
+    style GLFW_Renderer fill:#efe6d8,stroke:#9c7f4f
+    style Gui_Layer fill:#efe6d8,stroke:#9c7f4f
+    style Core fill:#dbe9f6,stroke:#4a7ab0,stroke-width:2px
+    style Renderer fill:#dbe9f6,stroke:#4a7ab0
+    style Managers_and_Libraries fill:#e2f0d9,stroke:#5e9c3a
+    style Scene_Entities fill:#fff2cc,stroke:#c9a227
+    style Shaders_and_Materials fill:#fff2cc,stroke:#c9a227
+    style Assets fill:#ece4f7,stroke:#8a6cc0
+    style Utilities fill:#dcf0f0,stroke:#3d9a9a

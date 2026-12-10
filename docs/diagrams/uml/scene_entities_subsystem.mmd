@@ -7,6 +7,8 @@ config:
     fontSize: 16px
     lineColor: "#44546a"
     edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
   class:
     useMaxWidth: false
 ---
@@ -14,6 +16,7 @@ config:
 %% and Texture are nodes too. A node has no color of its own: its material (or the material of each mesh, or "Default") draws it, and
 %% the node overrides the parameters that the material allows. The classes with a dashed border are detailed in another diagram: Shader,
 %% Texture, and Material in material_model, Line in utilities_and_geometry_data.
+%% legend: entity,gl,data,dashed | inheritance,composition,aggregation,association,dependency
 classDiagram
     direction LR
     class Node {
@@ -134,7 +137,7 @@ classDiagram
     Mesh --> Material : own material
     Light ..> Shape_Model : creates its gizmo
     Directional_Light *-- Line : direction line
-    note "Colors of the blocks:<br/>yellow: scene entities and materials<br/>grey: geometry data<br/>teal: helpers<br/>dashed border: detailed in another diagram"
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #c9a227'><span style='color:#fff2cc'>███</span></span>&nbsp; <b>Scene entities and materials</b><br/><span style='border:1px solid #d07a3a'><span style='color:#fbe5d6'>███</span></span>&nbsp; <b>OpenGL objects</b> (framebuffers, vertex buffers)<br/><span style='border:1px solid #8c8c8c'><span style='color:#f2f2f2'>███</span></span>&nbsp; <b>Data</b> (structs, enumerations, variants, geometry)<br/><span style='border:1px dashed #8c8c8c'><span style='color:#ffffff'>███</span></span>&nbsp; <b>Detailed in another diagram</b><br/><br/><b>Arrows</b><br/>• hollow triangle: derives from<br/>• filled diamond: owns<br/>• hollow diamond: holds<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
     style Node fill:#fff2cc,stroke:#c9a227,stroke-width:2px
     style Model fill:#fff2cc,stroke:#c9a227
     style Assimp_Model fill:#fff2cc,stroke:#c9a227
@@ -149,4 +152,4 @@ classDiagram
     style Material fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
     style Mesh fill:#f2f2f2,stroke:#8c8c8c
     style Mesh_Geometry fill:#f2f2f2,stroke:#8c8c8c
-    style Line fill:#dcf0f0,stroke:#3d9a9a,stroke-dasharray:6 4
+    style Line fill:#fbe5d6,stroke:#d07a3a,stroke-dasharray:6 4

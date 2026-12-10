@@ -1,0 +1,105 @@
+---
+config:
+  layout: elk
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
+  class:
+    useMaxWidth: false
+---
+%% Module: App. Belongs to architecture_overview (the boxes GUI and Assets_Window). The App's GUI layer lays out the two side bars around
+%% the scene viewport, draws the Scene Graph, Properties, and Debug windows and the floating Material Editor, and owns the ASSETS window
+%% and the images of the icons. The classes with a dashed border are detailed in another diagram: Gui_Layer in rendering_subsystem,
+%% Core and Material_Library in managers_subsystem, Object_Parameters in material_model, and the asset classes of Core in
+%% assets_subsystem.
+%% legend: app,platform,core,library,helper,dashed | realization,composition,association,dependency
+classDiagram
+    direction TB
+    class Gui_Layer {
+        <<interface>>
+        +configure()
+        +draw()*
+    }
+    class GUI {
+        <<App, GUI layer>>
+        -Asset_Icon_Images icon_images
+        -Assets_Window assets_window
+        -bool show_scene_graph_window, show_assets_window, ...
+        +configure()
+        +draw()
+        -configure_gui_layout()
+        -draw_layout_splitters()
+        -draw_main_menu_bar()
+        -draw_scene_graph_window()
+        -draw_properties_window()
+        -draw_material_section(model)
+        -draw_object_parameter_controls(model)
+        -draw_debug_window()
+        -draw_material_editor_window()
+        -handle_assets_window_requests()
+    }
+    class Assets_Window {
+        <<App, window>>
+        -Asset_Registry registry
+        -Asset_Selection selection
+        -string current_folder
+        -optional~Scene_Drop~ pending_scene_drop
+        +draw(position, size, bold_font, is_open)
+        +draw_selection_properties(bold_font)
+        +draw_scene_drop_target(position, size)
+        +place_dropped_asset()
+        +accept_material_drop(node)
+        +take_material_to_edit() Material
+        -handle_item(row, ordered_paths, is_clicked)
+        -import_files(kind, files, folder)
+        -move_items(paths, folder)
+    }
+    class Asset_Icon_Images {
+        <<App>>
+        -map textures
+        +draw(draw_list, icon, position, size)
+    }
+    class Assets {
+        <<Core, subsystem>>
+        Asset_Registry, Asset_Selection
+        Asset_Importer, Asset_Icons
+        Node_Factory
+    }
+    class Core {
+        <<singleton>>
+        +set_scene_viewport(viewport)
+        +find_surface_point(x, y)
+        +find_node_at(x, y)
+    }
+    class Material_Library {
+        <<library>>
+        +duplicate(material) Material
+        +save(material, file)$ bool
+    }
+    class Object_Parameters {
+        <<static helper>>
+        +get_parameters(materials, overrides)$
+    }
+    GUI ..|> Gui_Layer
+    GUI *-- Asset_Icon_Images
+    GUI *-- Assets_Window
+    Assets_Window --> Asset_Icon_Images : draws icons with
+    Assets_Window *-- Assets : registry, selection
+    Assets_Window ..> Core : points under the cursor
+    GUI ..> Core : scene viewport
+    GUI ..> Material_Library : Material Editor
+    GUI ..> Object_Parameters : Properties controls
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #c2557f'><span style='color:#fbe4ef'>███</span></span>&nbsp; <b>App</b> (the sample editor)<br/><span style='border:1px solid #9c7f4f'><span style='color:#efe6d8'>███</span></span>&nbsp; <b>Platform</b> (window, input, GUI layer)<br/><span style='border:1px solid #4a7ab0'><span style='color:#dbe9f6'>███</span></span>&nbsp; <b>Engine core</b> (Core and Renderer)<br/><span style='border:1px solid #8a6cc0'><span style='color:#ece4f7'>███</span></span>&nbsp; <b>Libraries and registries</b><br/><span style='border:1px solid #3d9a9a'><span style='color:#dcf0f0'>███</span></span>&nbsp; <b>Helpers</b> (no OpenGL context)<br/><span style='border:1px dashed #8c8c8c'><span style='color:#ffffff'>███</span></span>&nbsp; <b>Detailed in another diagram</b><br/><br/><b>Arrows</b><br/>• dashed, hollow triangle: implements<br/>• filled diamond: owns<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
+    style GUI fill:#fbe4ef,stroke:#c2557f,stroke-width:2px
+    style Assets_Window fill:#fbe4ef,stroke:#c2557f
+    style Asset_Icon_Images fill:#fbe4ef,stroke:#c2557f
+    style Gui_Layer fill:#efe6d8,stroke:#9c7f4f,stroke-dasharray:6 4
+    style Assets fill:#ece4f7,stroke:#8a6cc0,stroke-dasharray:6 4
+    style Core fill:#dbe9f6,stroke:#4a7ab0,stroke-dasharray:6 4
+    style Material_Library fill:#ece4f7,stroke:#8a6cc0,stroke-dasharray:6 4
+    style Object_Parameters fill:#dcf0f0,stroke:#3d9a9a,stroke-dasharray:6 4

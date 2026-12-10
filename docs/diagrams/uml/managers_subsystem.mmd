@@ -7,12 +7,15 @@ config:
     fontSize: 16px
     lineColor: "#44546a"
     edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
   class:
     useMaxWidth: false
 ---
 %% Module: Core. Belongs to architecture_overview (the box "Managers and Libraries"). Core owns the four managers and the two libraries,
 %% and holds the rectangle of the framebuffer where the scene is drawn. The classes with a dashed border are detailed in another
 %% diagram: Node and Camera in scene_entities_subsystem; Texture, Shader, and Material in material_model.
+%% legend: core,manager,library,entity,gl,helper,dashed | composition,aggregation,association,dependency
 classDiagram
     direction TB
     class Core {
@@ -133,7 +136,7 @@ classDiagram
     Material_Library ..> Shader_Library : finds shaders in
     Material --> Shader
     Material --> Texture : texture slots
-    note "Colors of the blocks:<br/>blue: the Core<br/>green: managers<br/>purple: libraries<br/>yellow: scene entities and materials<br/>orange: OpenGL objects<br/>teal: static helpers<br/>dashed border: detailed in another diagram"
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #4a7ab0'><span style='color:#dbe9f6'>███</span></span>&nbsp; <b>Engine core</b> (Core and Renderer)<br/><span style='border:1px solid #5e9c3a'><span style='color:#e2f0d9'>███</span></span>&nbsp; <b>Managers</b><br/><span style='border:1px solid #8a6cc0'><span style='color:#ece4f7'>███</span></span>&nbsp; <b>Libraries and registries</b><br/><span style='border:1px solid #c9a227'><span style='color:#fff2cc'>███</span></span>&nbsp; <b>Scene entities and materials</b><br/><span style='border:1px solid #d07a3a'><span style='color:#fbe5d6'>███</span></span>&nbsp; <b>OpenGL objects</b> (framebuffers, vertex buffers)<br/><span style='border:1px solid #3d9a9a'><span style='color:#dcf0f0'>███</span></span>&nbsp; <b>Helpers</b> (no OpenGL context)<br/><span style='border:1px dashed #8c8c8c'><span style='color:#ffffff'>███</span></span>&nbsp; <b>Detailed in another diagram</b><br/><br/><b>Arrows</b><br/>• filled diamond: owns<br/>• hollow diamond: holds<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
     style Core fill:#dbe9f6,stroke:#4a7ab0,stroke-width:2px
     style Scene_Manager fill:#e2f0d9,stroke:#5e9c3a
     style Node_Manager fill:#e2f0d9,stroke:#5e9c3a
