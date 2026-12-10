@@ -7,6 +7,8 @@ config:
     fontSize: 16px
     lineColor: "#44546a"
     edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
   class:
     useMaxWidth: false
 ---
@@ -16,6 +18,7 @@ config:
 %% and overrides the parameters that the material does not block; Object_Parameters lists them for a GUI. The classes with a dashed
 %% border are detailed in another diagram: the two libraries in managers_subsystem, Node in scene_entities_subsystem, and
 %% Shader_Preprocessor in utilities_and_geometry_data.
+%% legend: library,entity,helper,data,dashed | composition,aggregation,association,dependency
 classDiagram
     direction TB
     class Shader_Library {
@@ -139,7 +142,7 @@ classDiagram
     Node --> Material : drawn with
     Object_Parameters ..> Material : reads
     Object_Parameters ..> Object_Parameter : returns
-    note "Colors of the blocks:<br/>purple: libraries<br/>yellow: scene entities and materials<br/>teal: helpers<br/>grey: data (structs, variants, enumerations)<br/>dashed border: detailed in another diagram"
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #8a6cc0'><span style='color:#ece4f7'>███</span></span>&nbsp; <b>Libraries and registries</b><br/><span style='border:1px solid #c9a227'><span style='color:#fff2cc'>███</span></span>&nbsp; <b>Scene entities and materials</b><br/><span style='border:1px solid #3d9a9a'><span style='color:#dcf0f0'>███</span></span>&nbsp; <b>Helpers</b> (no OpenGL context)<br/><span style='border:1px solid #8c8c8c'><span style='color:#f2f2f2'>███</span></span>&nbsp; <b>Data</b> (structs, enumerations, variants, geometry)<br/><span style='border:1px dashed #8c8c8c'><span style='color:#ffffff'>███</span></span>&nbsp; <b>Detailed in another diagram</b><br/><br/><b>Arrows</b><br/>• filled diamond: owns<br/>• hollow diamond: holds<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
     style Shader_Library fill:#ece4f7,stroke:#8a6cc0,stroke-dasharray:6 4
     style Material_Library fill:#ece4f7,stroke:#8a6cc0,stroke-dasharray:6 4
     style Shader fill:#fff2cc,stroke:#c9a227

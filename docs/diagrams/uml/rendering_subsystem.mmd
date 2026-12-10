@@ -1,0 +1,119 @@
+---
+config:
+  layout: elk
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
+  class:
+    useMaxWidth: false
+---
+%% Modules: Core (Renderer, Render_Pass) and Platform (GLFW_Renderer, Gui_Layer). Belongs to architecture_overview (the boxes
+%% Renderer, GLFW_Renderer, and Gui_Layer). Renderer draws the frame (the offscreen pass, the light buffer, the environment maps, the
+%% opaque, skybox, transparent, and gizmo passes, and the composite into the scene viewport); GLFW_Renderer gives it a window, an
+%% OpenGL context, the input callbacks, and the ImGui frame, in which the application's Gui_Layer draws. The classes with a dashed
+%% border are detailed in another diagram: Core and Selection_Manager in managers_subsystem, Node in scene_entities_subsystem,
+%% Material and Shader in material_model, and the GUI layer of the App in gui_and_assets_subsystem. The renderer finds its shaders in
+%% the Shader_Library (set_shaders) and culls with Frustum (utilities_and_geometry_data).
+%% legend: core,platform,app,gl,entity,manager,dashed | inheritance,realization,composition,association,dependency
+classDiagram
+    direction TB
+    class Core {
+        <<singleton>>
+        -Renderer* renderer
+        +run(max_frames)
+    }
+    class Renderer {
+        <<abstract>>
+        #Render_Pass* main_render_pass
+        #shared_ptr~Shader~ picking_shader, skybox_shader, ...
+        #GLuint light_ssbo, instance_vbo
+        #map dynamic_env_maps
+        #bool is_frustum_culling_enabled, is_instancing_enabled
+        #Screen_Debug_Params screen_debug_params
+        +frame_start_config()
+        +render_scene()
+        +frame_end_config()
+        +set_shaders(shader_library) bool
+        +read_scene_depth(x, y) optional~GLfloat~
+        +is_transparent(node) bool
+        +create_window(width, height, title)* bool
+        +poll_io_events()*
+        +wait_for_events()*
+        +swap_buffers()*
+        #render_opaque_nodes(nodes)
+        #bind_material(material, node) Shader
+        #upload_lights()
+        #update_dynamic_env_maps()
+        #composite_to_screen()
+    }
+    class GLFW_Renderer {
+        <<implementation>>
+        -GLFWwindow* window
+        -unique_ptr~Gui_Layer~ gui_layer
+        +create_window(width, height, title) bool
+        +wait_for_events()
+        +set_gui_layer(gui_layer)
+        +init_gui()
+        +build_gui()
+        +render_gui()
+        +shutdown_gui()
+        -key_callback(window, key, ...)$
+        -mouse_button_callback(window, ...)$
+    }
+    class Gui_Layer {
+        <<interface>>
+        +configure()
+        +draw()*
+    }
+    class GUI {
+        <<App, GUI layer>>
+        +configure()
+        +draw()
+    }
+    class Render_Pass {
+        <<framebuffer>>
+        +create(specification)
+        +bind()
+        +get_texture_id(index) GLuint
+    }
+    class Selection_Manager {
+        <<manager>>
+        +render_outline_mask(...)
+    }
+    class Shader {
+        <<entity>>
+        +use()
+    }
+    class Material {
+        <<asset>>
+        +apply(overrides)
+    }
+    class Node {
+        <<abstract entity>>
+        +draw()*
+    }
+    Core o-- Renderer : renderer
+    GLFW_Renderer --|> Renderer
+    GLFW_Renderer *-- Gui_Layer : owns
+    GUI ..|> Gui_Layer
+    Renderer *-- Render_Pass : main pass
+    Renderer --> Shader : internal shaders
+    Renderer ..> Node : draws
+    Renderer ..> Material : binds
+    Renderer ..> Selection_Manager : picking, outline
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #4a7ab0'><span style='color:#dbe9f6'>███</span></span>&nbsp; <b>Engine core</b> (Core and Renderer)<br/><span style='border:1px solid #9c7f4f'><span style='color:#efe6d8'>███</span></span>&nbsp; <b>Platform</b> (window, input, GUI layer)<br/><span style='border:1px solid #c2557f'><span style='color:#fbe4ef'>███</span></span>&nbsp; <b>App</b> (the sample editor)<br/><span style='border:1px solid #d07a3a'><span style='color:#fbe5d6'>███</span></span>&nbsp; <b>OpenGL objects</b> (framebuffers, vertex buffers)<br/><span style='border:1px solid #c9a227'><span style='color:#fff2cc'>███</span></span>&nbsp; <b>Scene entities and materials</b><br/><span style='border:1px solid #5e9c3a'><span style='color:#e2f0d9'>███</span></span>&nbsp; <b>Managers</b><br/><span style='border:1px dashed #8c8c8c'><span style='color:#ffffff'>███</span></span>&nbsp; <b>Detailed in another diagram</b><br/><br/><b>Arrows</b><br/>• hollow triangle: derives from<br/>• dashed, hollow triangle: implements<br/>• filled diamond: owns<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
+    style Renderer fill:#dbe9f6,stroke:#4a7ab0,stroke-width:2px
+    style Core fill:#dbe9f6,stroke:#4a7ab0,stroke-dasharray:6 4
+    style GLFW_Renderer fill:#efe6d8,stroke:#9c7f4f
+    style Gui_Layer fill:#efe6d8,stroke:#9c7f4f
+    style GUI fill:#fbe4ef,stroke:#c2557f,stroke-dasharray:6 4
+    style Render_Pass fill:#fbe5d6,stroke:#d07a3a
+    style Selection_Manager fill:#e2f0d9,stroke:#5e9c3a,stroke-dasharray:6 4
+    style Shader fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Material fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Node fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
