@@ -4,6 +4,3 @@
 pipeline/opengl4_rendering_pipeline.png
 pipeline/custom_rendering_pipeline.png
 gantt/estimated_dev_chronogram.png
-performance/avg_fps_per_n_cubes.png
-performance/avg_processing_time_per_n_cubes_AB.png
-performance/avg_processing_time_per_n_cubes_C.png

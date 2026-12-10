@@ -20,16 +20,10 @@ As of version **v0.9.0**, the engine is functional but has several known constra
 | Limitation | Scenario | Impact |
 | ---------- | -------- | ------ |
 | **Draw Call Bottleneck** | Opaque objects (Scenario A). Since v0.9.0, the objects outside the view are culled and repeated untextured shapes are drawn with instancing, while the remaining objects (textured, two-sided, or imported models) still issue individual draw calls. | ~120 FPS at 1000 and ~28 FPS at 5000 with culling and instancing (~76 and ~16 FPS before v0.9.0). |
-| **Blending Overhead** | Transparent objects (Scenario B). Back-to-front sorting adds `O(n log n)` CPU cost, while blending increases fragment operations (overdraw). | >500 transparent objects becomes impractical (~19 FPS at 500, ~9 FPS at 1000). |
-| **Dynamic Environment Maps** | Reflective/refractive objects (Scenario C). Each object renders the entire scene six times per frame for its cubemap. | >10 reflective objects tanks performance (~99 FPS at 10, ~7 FPS at 50). |
+| **Blending Overhead** | Transparent objects (Scenario B). Back-to-front sorting adds `O(n log n)` CPU cost, while blending increases fragment operations (overdraw). | >500 transparent objects becomes impractical (~19 FPS at 500, ~9 FPS at 1000, measured on v0.8.0). |
+| **Dynamic Environment Maps** | Reflective/refractive objects (Scenario C). Each object renders the entire scene six times per frame for its cubemap. | >10 reflective objects tanks performance (~99 FPS at 10, ~7 FPS at 50, measured on v0.8.0). |
 
-The following charts allow for a visualization of these disparities based on the data retrieved for v0.8.0 (before frustum culling and instancing):
-
-<p></p>
-<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;"> <img src="diagrams/performance/avg_fps_per_n_cubes.png" alt="avg_fps_per_n_cubes" title="Avg. FPS per number of cubes" style="height:400px; width:auto;" /> </div>
-
-<p></p>
-<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;"> <img src="diagrams/performance/avg_processing_time_per_n_cubes_AB.png" alt="avg_processing_time_per_n_cubes_AB" title="Avg. processing time per number of cubes (A vs. B)" style="height:350px; width:auto;" /> <img src="diagrams/performance/avg_processing_time_per_n_cubes_C.png" alt="avg_processing_time_per_n_cubes_C" title="Avg. processing time per number of cubes (C)" style="height:350px; width:auto;" /> </div>
+These figures are indications from earlier versions, measured on one machine. The performance is measured again, with charts, in v0.11.0, after deferred shading changes the cost of a frame.
 
 ## Missing Features (Unfulfilled Objectives)
 

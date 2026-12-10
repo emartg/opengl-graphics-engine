@@ -128,6 +128,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- The three performance charts of `docs/limitations.md` (`docs/diagrams/performance/`), which showed the measurements of v0.8.0, before frustum culling and instancing, and no longer described the engine. The performance is measured again, with new charts, in v0.11.0; the figures of the table of performance limitations say which version they were measured on.
 - `Node::get_albedo()` and `set_albedo()`, the color argument of the constructors of `Node`, `Model`, `Shape_Model`, and `Assimp_Model`, `Assimp_Model::DEFAULT_ALBEDO`, `Light::sync_gizmo_color_from_light()` (a gizmo is drawn in the color of its light), and the shader uniform `u_object_albedo` (see the upgrade note under Changed).
 - The CREATION window of the App, with its popups: shapes and lights are dragged from the ASSETS window onto the scene (their values are changed in the Properties window, or in their descriptor files), models, skyboxes, and textures are imported with the **New / Import** menu of the ASSETS window (which copies them into the assets) and then dragged onto the scene, and the Material Editor is opened from the View menu, from a material of the ASSETS window, or from the material of the selected object. The right side bar holds the Properties and Debug windows.
 - The hard-coded list of built-in shaders, `Renderer::set_shader_by_name()`, and `Core::compile_shaders()` (replaced by the shader library).
