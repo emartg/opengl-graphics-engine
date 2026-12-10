@@ -10,54 +10,89 @@ config:
   class:
     useMaxWidth: false
 ---
-%% Module: Core. Belongs to architecture_overview (the box "Managers, libraries"). Core owns the four managers and the two libraries.
+%% Module: Core. Belongs to architecture_overview (the box "Managers and Libraries"). Core owns the four managers and the two libraries,
+%% and holds the rectangle of the framebuffer where the scene is drawn. The classes with a dashed border are detailed in another
+%% diagram: Node and Camera in scene_entities_subsystem; Texture, Shader, and Material in material_model.
 classDiagram
-    direction LR
+    direction TB
     class Core {
         <<singleton>>
+        -Renderer* renderer
+        -path resources_dir, assets_dir
+        -optional~Scene_Viewport~ requested_scene_viewport
         +get_instance()$ Core*
         +init() bool
         +run(max_frames)
         +shutdown()
+        +set_scene_viewport(viewport)
+        +find_surface_point(x, y) optional~vec3~
+        +find_node_at(x, y) Node
+        +get_scene_ray(x, y) optional~Ray~
     }
     class Scene_Manager {
         <<manager>>
-        +get_camera()
-        +get_skybox()
+        -GLfloat units_per_metre
+        +set_units_per_metre(units) bool
+        +to_scene_units(metres) GLfloat
         +load_skybox(faces or hdr_path)
         +reset_camera()
     }
     class Node_Manager {
         <<manager>>
+        -map nodes by type name
         +get_nodes(node_type)
-        +get_node_by_id(id)
+        +get_node_by_id(id) Node
         +add_node(node)
         +remove_node_by_id(id)
     }
     class Selection_Manager {
         <<manager>>
-        +queue_pick(...)
-        +process_pending_pick(...)
-        +render_outline_mask(...)
-        +clear_selection()
+        -uint32 selected_node_id
+        -Outline_Params outline_params
+        +queue_pick(x, y, width, height)
+        +process_pending_pick(camera, node_manager)
+        +find_node_at(x, y, camera, node_manager) Node
+        +render_outline_mask(camera, node_manager)
+        +delete_selected(node_manager)
+    }
+    class Render_Pass {
+        <<framebuffer>>
+        +bind()
+        +get_texture_id() GLuint
     }
     class Input_Manager {
         <<manager>>
-        +cursor_pos_callback(...)
-        +scroll_callback(...)
-        +key_callback(...)
+        -GLboolean camera_control_enabled
+        -Camera_Control_Params camera_control_params
+        +cursor_pos_callback(x, y)
+        +scroll_callback(x, y)
+        +mouse_button_callback(input)
+        +key_callback(input)
+        +set_camera_control_enabled(enabled)
+    }
+    class Camera_Controller {
+        <<static helper>>
+        +orbit(camera, pivot, dx, dy, params)$
+        +pan(camera, pivot, dx, dy, height)$
+        +dolly(camera, pivot, notches, params)$
     }
     class Shader_Library {
         <<library>>
-        +load_directory(dir)
-        +reload(name)
-        +get(name)
+        +load_directory(dir) bool
+        +reload(name) bool
+        +reload_all()
+        +get(name) Shader
     }
     class Material_Library {
         <<library>>
-        +load_directory(dir, shader_library)
-        +add(material)
-        +get(name)
+        +load_directory(dir, shaders) bool
+        +load_other_files(files, shaders)
+        +add(material) Material
+        +duplicate(material) Material
+        +rename(material, name) bool
+        +reload(material, shaders) bool
+        +save(material, file)$ bool
+        +get(name) Material
     }
     class Node {
         <<abstract entity>>
@@ -65,7 +100,7 @@ classDiagram
     }
     class Camera {
         <<entity>>
-        +get_view_matrix()
+        +get_projection_matrix(width, height)
     }
     class Texture {
         <<entity>>
@@ -75,12 +110,9 @@ classDiagram
         <<entity>>
         +use()
     }
-    class Render_Pass {
-        <<framebuffer>>
-        +bind()
-    }
     class Material {
-        +apply()
+        <<asset>>
+        +apply(overrides)
     }
     Core *-- Scene_Manager
     Core *-- Node_Manager
@@ -90,13 +122,29 @@ classDiagram
     Core *-- Material_Library
     Scene_Manager --> Camera : camera
     Scene_Manager --> Texture : skybox
-    Node_Manager --> Node : stores
+    Node_Manager o-- Node : stores
     Selection_Manager *-- Render_Pass : picking, outline
     Selection_Manager --> Shader : picking shader
-    Input_Manager ..> Camera : moves
+    Input_Manager ..> Camera_Controller : orbit, pan, dolly
     Input_Manager ..> Selection_Manager : queues picks
+    Camera_Controller ..> Camera : moves
     Shader_Library o-- Shader
     Material_Library o-- Material
-    Material_Library ..> Shader_Library : loads with
+    Material_Library ..> Shader_Library : finds shaders in
     Material --> Shader
-    Material --> Texture
+    Material --> Texture : texture slots
+    note "Colors of the blocks:<br/>blue: the Core<br/>green: managers<br/>purple: libraries<br/>yellow: scene entities and materials<br/>orange: OpenGL objects<br/>teal: static helpers<br/>dashed border: detailed in another diagram"
+    style Core fill:#dbe9f6,stroke:#4a7ab0,stroke-width:2px
+    style Scene_Manager fill:#e2f0d9,stroke:#5e9c3a
+    style Node_Manager fill:#e2f0d9,stroke:#5e9c3a
+    style Selection_Manager fill:#e2f0d9,stroke:#5e9c3a
+    style Input_Manager fill:#e2f0d9,stroke:#5e9c3a
+    style Shader_Library fill:#ece4f7,stroke:#8a6cc0
+    style Material_Library fill:#ece4f7,stroke:#8a6cc0
+    style Node fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Camera fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Texture fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Shader fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Material fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Render_Pass fill:#fbe5d6,stroke:#d07a3a
+    style Camera_Controller fill:#dcf0f0,stroke:#3d9a9a

@@ -110,7 +110,7 @@ Next, each phase is described step-by-step.
   - `Input_Manager` - translates raw input to camera/UI actions.
 - **`Light`** - Abstract base for directional, point, and spot lights. Each light owns a visual gizmo (wireframe shape) that is rendered in the gizmo pass. Its position and direction are relative to its parent, like the transform of a node, so a light placed in a hierarchy (a lamp inside a model, for example) follows it.
 
-The following UML diagrams (Figs. 4-8) detail the package layout, class hierarchies, and subsystem relationships. Fig. 4 is the overview (the modules and how they relate), and Figs. 5-8 detail its boxes: the renderer, the GUI, and the assets (Fig. 5), the managers and libraries (Fig. 6), the scene entities (Fig. 7), and the utilities and the geometry data (Fig. 8).
+The following UML diagrams (Figs. 4-9) detail the package layout, class hierarchies, and subsystem relationships. Fig. 4 is the overview (the modules and how they relate), and Figs. 5-9 detail its boxes: the renderer, the GUI, and the assets (Fig. 5), the managers and libraries (Fig. 6), the scene entities (Fig. 7), the shader and material model (Fig. 8), and the utilities and the geometry data (Fig. 9). In Figs. 6 to 8, the color of a class block says what kind of class it is (the note of each diagram lists the colors), and a class with a dashed border is detailed in another of these diagrams.
 
 <div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;"> 
 <img src="diagrams/uml/architecture_overview.png" alt="architecture_overview" title="Architecture Overview" style="height:600px; width:auto;" />
@@ -123,7 +123,7 @@ The following UML diagrams (Figs. 4-8) detail the package layout, class hierarch
 <p><i>Fig 5. Renderer, GUI, and Assets</i></p>
 
 <div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
-<img src="diagrams/uml/managers_subsystem.png" alt="managers_subsystem" title="Managers and Libraries" style="height:600px; width:auto;" />
+<img src="diagrams/uml/managers_subsystem.png" alt="managers_subsystem" title="Managers and Libraries" style="height:900px; width:auto;" />
 </div>
 <p><i>Fig 6. Managers and Libraries</i></p>
 
@@ -133,6 +133,11 @@ The following UML diagrams (Figs. 4-8) detail the package layout, class hierarch
 <p><i>Fig 7. Scene Entities Subsystem</i></p>
 
 <div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
+<img src="diagrams/uml/material_model.png" alt="material_model" title="Shader and Material Model" style="height:1000px; width:auto;" />
+</div>
+<p><i>Fig 8. Shader and Material Model</i></p>
+
+<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
 <img src="diagrams/uml/utilities_and_geometry_data.png" alt="utilities_and_geometry_data" title="Utilities and Geometry Data" style="height:500px; width:auto;" />
 </div>
-<p><i>Fig 8. Utilities and Geometry Data</i></p>
+<p><i>Fig 9. Utilities and Geometry Data</i></p>
