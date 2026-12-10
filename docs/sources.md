@@ -37,6 +37,7 @@ graphics driver.
 
 | Path | What | Author and source | License | Status |
 |---|---|---|---|---|
+| `assets/skyboxes/faces/sample/` (`day_sky`, `cloudy_sky`, `sunset_sky`, `overcast_sky`, `night_sky`, `basement_workshop`, `basement_workshop_night`) | Sample skyboxes | The project's own work, made by `tools/generate_skyboxes.py` | MIT License of the project | Kept |
 | `resources/fonts/RobotoMono-*.ttf` (Bold, BoldItalic, Italic, Light, LightItalic, Medium, MediumItalic, Regular, SemiBoldItalic) | Font of the GUI | Roboto Mono, designed by Christian Robertson for Google ([googlefonts/RobotoMono](https://github.com/googlefonts/robotomono)) | Apache License 2.0, copyright 2015 The Roboto Mono Project Authors | Identified from the font family's published information; the repository has no license file for it |
 
 ## Placeholders
