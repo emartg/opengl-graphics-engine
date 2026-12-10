@@ -80,6 +80,24 @@ TEST(NodeFactoryTest, ReadsTheWidthAndDepthOfAPlane)
 	EXPECT_NE(error.find("width and depth"), std::string::npos);
 }
 
+TEST(NodeFactoryTest, ReadsTheWidthHeightAndDepthOfASphereAndACylinder)
+{
+	std::string error;
+	const auto  sphere = Node_Factory::parse_shape_descriptor(R"({ "name": "Ball", "shape": "sphere", "size": [1, 2, 3] })", error);
+	ASSERT_TRUE(sphere) << error;
+	EXPECT_EQ(sphere->primitive, Shape_Primitive::SPHERE);
+	ASSERT_TRUE(sphere->size);
+	EXPECT_TRUE(is_near(*sphere->size, glm::vec3{ 1.0f, 2.0f, 3.0f }));
+	EXPECT_FALSE(sphere->is_two_sided);
+
+	const auto cylinder = Node_Factory::parse_shape_descriptor(R"({ "name": "Pole", "shape": "cylinder", "size": [0.1, 2, 0.1] })", error);
+	ASSERT_TRUE(cylinder) << error;
+	EXPECT_EQ(cylinder->primitive, Shape_Primitive::CYLINDER);
+	ASSERT_TRUE(cylinder->size);
+	EXPECT_TRUE(is_near(*cylinder->size, glm::vec3{ 0.1f, 2.0f, 0.1f }));
+	EXPECT_FALSE(cylinder->is_two_sided);
+}
+
 TEST(NodeFactoryTest, RefusesInvalidShapeDescriptors)
 {
 	const std::vector<std::pair<std::string, std::string>> cases{
@@ -88,7 +106,9 @@ TEST(NodeFactoryTest, RefusesInvalidShapeDescriptors)
 		{ R"({ "shape": "cube" })", "\"name\"" },
 		{ R"({ "name": "", "shape": "cube" })", "\"name\"" },
 		{ R"({ "name": "A" })", "\"shape\"" },
-		{ R"({ "name": "A", "shape": "sphere" })", "\"shape\"" },
+		{ R"({ "name": "A", "shape": "torus" })", "\"shape\"" },
+		{ R"({ "name": "A", "shape": "sphere", "size": [1, 1] })", "\"size\" of a sphere" },
+		{ R"({ "name": "A", "shape": "cylinder", "size": [1, 0, 1] })", "\"size\" of a cylinder" },
 		{ R"({ "name": "A", "shape": "cube", "size": [1, 1] })", "\"size\"" },
 		{ R"({ "name": "A", "shape": "cube", "size": [1, 0, 1] })", "\"size\"" },
 		{ R"({ "name": "A", "shape": "cube", "size": [1, -1, 1] })", "\"size\"" },
@@ -203,6 +223,16 @@ TEST(NodeFactoryTest, ScalesAShapeToItsSizeInTheUnitsOfTheScene)
 	EXPECT_TRUE(is_near(Node_Factory::get_shape_scale(cube, 1.0f), glm::vec3{ 0.5f, 1.0f, 2.0f }));
 	EXPECT_TRUE(is_near(Node_Factory::get_shape_scale(cube, 100.0f), glm::vec3{ 50.0f, 100.0f, 200.0f })); // in centimetres
 
+	// a sphere and a cylinder are 2 units across, like a cube, and a size is their diameters and their height
+	Shape_Descriptor sphere;
+	sphere.primitive = Shape_Primitive::SPHERE;
+	sphere.size      = glm::vec3{ 1.0f, 2.0f, 4.0f };
+	EXPECT_TRUE(is_near(Node_Factory::get_shape_scale(sphere, 1.0f), glm::vec3{ 0.5f, 1.0f, 2.0f }));
+	Shape_Descriptor cylinder;
+	cylinder.primitive = Shape_Primitive::CYLINDER;
+	cylinder.size      = glm::vec3{ 0.1f, 0.7f, 0.1f };
+	EXPECT_TRUE(is_near(Node_Factory::get_shape_scale(cylinder, 100.0f), glm::vec3{ 5.0f, 35.0f, 5.0f }));
+
 	Shape_Descriptor plane;
 	plane.primitive = Shape_Primitive::PLANE;
 	plane.size      = glm::vec3{ 6.0f, 0.0f, 4.0f };
@@ -222,8 +252,16 @@ TEST(NodeFactoryTest, ReadsTheShapeAndLightAssetsOfTheEngine)
 	ASSERT_TRUE(plane) << error;
 	EXPECT_EQ(plane->name, "Plane Shape");
 	EXPECT_EQ(plane->primitive, Shape_Primitive::PLANE);
+	const auto sphere = Node_Factory::load_shape_descriptor(assets_dir / "shapes" / "sphere.shape.json", error);
+	ASSERT_TRUE(sphere) << error;
+	EXPECT_EQ(sphere->name, "Sphere Shape");
+	EXPECT_EQ(sphere->primitive, Shape_Primitive::SPHERE);
+	const auto cylinder = Node_Factory::load_shape_descriptor(assets_dir / "shapes" / "cylinder.shape.json", error);
+	ASSERT_TRUE(cylinder) << error;
+	EXPECT_EQ(cylinder->name, "Cylinder Shape");
+	EXPECT_EQ(cylinder->primitive, Shape_Primitive::CYLINDER);
 	// the shapes of the engine override nothing, so they are drawn with the color and the opacity of their material
-	for (const auto& shape : { *cube, *plane })
+	for (const auto& shape : { *cube, *plane, *sphere, *cylinder })
 	{
 		EXPECT_FALSE(shape.color) << shape.name;
 		EXPECT_FALSE(shape.opacity) << shape.name;

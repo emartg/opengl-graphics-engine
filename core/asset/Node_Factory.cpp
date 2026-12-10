@@ -11,6 +11,7 @@
 #include "../light/Spotlight.h"
 #include "../model/CUBE.h"
 #include "../model/PLANE.h"
+#include "../model/Primitive_Meshes.h"
 #include "../utils/string/String_Utils.h"
 
 #include <algorithm>
@@ -92,7 +93,7 @@ namespace
 		return descriptor;
 	}
 
-	// Size of the built-in shapes, in units of their vertex data (both are 2 units across, from -1 to 1)
+	// Size of the built-in shapes, in units of their vertex data (all of them are 2 units across, from -1 to 1)
 	constexpr GLfloat PRIMITIVE_SIZE{ 2.0f };
 }
 
@@ -116,16 +117,21 @@ std::optional<Shape_Descriptor> Node_Factory::parse_shape_descriptor(const std::
 	const std::string shape = json.contains("shape") && json["shape"].is_string() ? json["shape"].get<std::string>() : "";
 	if (shape == "cube")
 		descriptor.primitive = Shape_Primitive::CUBE;
+	else if (shape == "sphere")
+		descriptor.primitive = Shape_Primitive::SPHERE;
+	else if (shape == "cylinder")
+		descriptor.primitive = Shape_Primitive::CYLINDER;
 	else if (shape == "plane")
 		descriptor.primitive = Shape_Primitive::PLANE;
 	else
 	{
-		error = "The field \"shape\" is required and must be \"cube\" or \"plane\"";
+		error = "The field \"shape\" is required and must be \"cube\", \"sphere\", \"cylinder\", or \"plane\"";
 		return std::nullopt;
 	}
 	const bool is_plane = descriptor.primitive == Shape_Primitive::PLANE;
 
-	// optional field: the size, in metres (the width, height, and depth of a cube; the width and depth of a plane)
+	// optional field: the size, in metres (the width, height, and depth of a cube, a sphere, or a cylinder; the width and depth
+	// of a plane)
 	if (json.contains("size"))
 	{
 		glm::vec4   numbers;
@@ -133,8 +139,9 @@ std::optional<Shape_Descriptor> Node_Factory::parse_shape_descriptor(const std::
 		if (!read_numbers(json["size"], { is_plane ? std::size_t{ 2 } : std::size_t{ 3 } }, numbers, length) || numbers.x <= 0.0f ||
 			numbers.y <= 0.0f || (!is_plane && numbers.z <= 0.0f))
 		{
-			error = is_plane ? "The field \"size\" of a plane must be an array of 2 numbers greater than 0 (its width and depth)"
-							 : "The field \"size\" of a cube must be an array of 3 numbers greater than 0 (its width, height, and depth)";
+			error = is_plane
+				? "The field \"size\" of a plane must be an array of 2 numbers greater than 0 (its width and depth)"
+				: "The field \"size\" of a " + shape + " must be an array of 3 numbers greater than 0 (its width, height, and depth)";
 			return std::nullopt;
 		}
 		descriptor.size = is_plane ? glm::vec3{ numbers.x, 0.0f, numbers.y } : glm::vec3{ numbers };
@@ -309,11 +316,31 @@ glm::vec3 Node_Factory::get_shape_scale(const Shape_Descriptor& descriptor, GLfl
 std::shared_ptr<Shape_Model>
 Node_Factory::create_shape(const Shape_Descriptor& descriptor, const glm::vec3& position, GLfloat units_per_metre)
 {
-	const bool is_plane = descriptor.primitive == Shape_Primitive::PLANE;
-	auto       shape    = std::make_shared<Shape_Model>(
+	std::vector<GLfloat> vertices;
+	std::vector<GLuint>  indices;
+	switch (descriptor.primitive)
+	{
+		case Shape_Primitive::PLANE:
+			vertices = plane_vertices_vector;
+			indices  = plane_indices_vector;
+			break;
+		case Shape_Primitive::SPHERE:
+		case Shape_Primitive::CYLINDER:
+		{
+			auto data = descriptor.primitive == Shape_Primitive::SPHERE ? make_sphere_mesh() : make_cylinder_mesh();
+			vertices  = std::move(data.vertices);
+			indices   = std::move(data.indices);
+			break;
+		}
+		case Shape_Primitive::CUBE:
+			vertices = cube_vertices_vector;
+			indices  = cube_indices_vector;
+			break;
+	}
+	auto shape = std::make_shared<Shape_Model>(
 		descriptor.name,
-		is_plane ? plane_vertices_vector : cube_vertices_vector,
-		is_plane ? plane_indices_vector : cube_indices_vector,
+		vertices,
+		indices,
 		position,
 		glm::quat{ 1.0f, 0.0f, 0.0f, 0.0f },
 		get_shape_scale(descriptor, units_per_metre));
