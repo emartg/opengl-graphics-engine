@@ -1,250 +1,210 @@
 /*
  * Example_Scene.cpp
- * This file implements the example scene of the App: a camera, lights, shapes, an imported model, and a skybox.
+ * This file implements the example scene of the App, an open-air composition built only with the basic shapes of the
+ * engine, in metres: a mirror sphere on a stepped base before a colonnade, a pyramid of cubes, a small planetary system
+ * whose planets and moon are in nested groups, three panes of colored glass, a glass sphere, two helper volumes that
+ * cannot be selected, a camera, lights, and a skybox. The ground, the colonnade, and the stepped base are protected: they
+ * cannot be moved on their own or deleted.
  */
 
 #include "Scenes.h"
 
-#include "core/model/CUBE.h"
-#include "core/model/PLANE.h"
+#include "Scene_Helpers.h"
 
-#include "core/Core.h"
-#include "core/Node.h"
-#include "core/camera/Camera.h"
-#include "core/light/Directional_Light.h"
-#include "core/light/Light.h"
-#include "core/light/Point_Light.h"
-#include "core/light/Spotlight.h"
-#include "core/managers/Node_Manager.h"
-#include "core/managers/Scene_Manager.h"
-#include "core/material/Material.h"
-#include "core/material/Material_Library.h"
-#include "core/model/Assimp_Model.h"
-#include "core/model/Model.h"
-#include "core/model/Shape_Model.h"
-#include "core/utils/random/Random.h"
-#include "core/utils/string/String_Utils.h"
-
-#include <cctype>
-#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <tuple>
+
+namespace
+{
+	// A sun, which matches the one of the skybox, and a soft cool fill light
+	void add_sky_lights(Core* engine)
+	{
+		Light_Descriptor sun;
+		sun.name      = "Sun";
+		sun.type      = Light_Type::DIRECTIONAL_LIGHT;
+		sun.diffuse   = glm::vec3{ 1.0f, 0.97f, 0.9f };
+		sun.ambient   = glm::vec3{ 0.22f };
+		sun.direction = glm::normalize(glm::vec3{ -0.35f, -0.75f, -0.55f });
+		add_light(engine, nullptr, sun, glm::vec3{ 3.0f, 4.5f, 2.5f });
+
+		Light_Descriptor fill;
+		fill.name       = "Fill Light";
+		fill.type       = Light_Type::POINT_LIGHT;
+		fill.diffuse    = glm::vec3{ 0.25f, 0.4f, 0.6f };
+		fill.ambient    = glm::vec3{ 0.08f };
+		fill.range      = 7.0f;
+		fill.gizmo_size = 0.15f;
+		add_light(engine, nullptr, fill, glm::vec3{ -2.8f, 1.8f, 1.8f });
+	}
+
+	// The ground, protected
+	void add_ground(Core* engine)
+	{
+		protect(add_shape(engine, nullptr, "Ground", Shape_Primitive::PLANE, { 14.0f, 0.0f, 14.0f }, glm::vec3{ 0.0f }, glm::vec3{ 0.6f }));
+	}
+
+	// A row of columns under a beam at the back, with a spotlight that hangs from the beam; its parts are protected
+	void add_colonnade(Core* engine)
+	{
+		const glm::vec3 stone{ 0.85f, 0.82f, 0.75f };
+
+		auto colonnade = add_group(engine, nullptr, "Colonnade", { 0.0f, 0.0f, -1.7f });
+		for (int column{ 0 }; column < 5; ++column)
+		{
+			const std::string number = std::to_string(column + 1);
+			const float       x      = -2.0f + static_cast<float>(column);
+			protect(add_shape(
+				engine,
+				colonnade,
+				"Column " + number,
+				Shape_Primitive::CYLINDER,
+				{ 0.22f, 1.9f, 0.22f },
+				{ x, 0.95f, 0.0f },
+				stone));
+		}
+		protect(add_shape(engine, colonnade, "Beam", Shape_Primitive::CUBE, { 4.5f, 0.18f, 0.36f }, { 0.0f, 1.99f, 0.0f }, stone));
+
+		Light_Descriptor spot;
+		spot.name         = "Beam Spotlight";
+		spot.type         = Light_Type::SPOTLIGHT;
+		spot.diffuse      = glm::vec3{ 1.0f, 0.7f, 0.35f };
+		spot.ambient      = glm::vec3{ 0.0f };
+		spot.direction    = glm::normalize(glm::vec3{ 0.0f, -0.75f, 0.66f });
+		spot.range        = 6.0f;
+		spot.inner_cutoff = 18.0f;
+		spot.outer_cutoff = 28.0f;
+		spot.gizmo_size   = 0.1f;
+		add_light(engine, colonnade, spot, { 0.0f, 1.86f, 0.2f });
+	}
+
+	// A large mirror sphere on two steps; the steps are protected
+	void add_monument(Core* engine)
+	{
+		const glm::vec3 slate{ 0.22f, 0.24f, 0.28f };
+
+		auto monument = add_group(engine, nullptr, "Mirror Monument", { 0.0f, 0.0f, -0.25f });
+		protect(
+			add_shape(engine, monument, "Lower Step", Shape_Primitive::CYLINDER, { 1.35f, 0.12f, 1.35f }, { 0.0f, 0.06f, 0.0f }, slate));
+		protect(
+			add_shape(engine, monument, "Upper Step", Shape_Primitive::CYLINDER, { 0.95f, 0.12f, 0.95f }, { 0.0f, 0.18f, 0.0f }, slate));
+		auto mirror = add_shape(engine, monument, "Mirror Sphere", Shape_Primitive::SPHERE, glm::vec3{ 0.78f }, { 0.0f, 0.63f, 0.0f });
+		set_material_by_name(engine, mirror, "Mirror");
+	}
+
+	// A pyramid of six cubes of warm colors, in rows of three, two, and one
+	void add_pyramid(Core* engine)
+	{
+		constexpr float SIDE{ 0.3f };
+
+		auto pyramid = add_group(engine, nullptr, "Cube Pyramid", { -1.38f, 0.0f, 0.1f });
+		pyramid->set_rotation_in_euler_angles(glm::vec3{ 0.0f, 22.0f, 0.0f });
+		for (const auto& [name, column, row, color] : { std::tuple{ "Red Cube", -1.0f, 0, glm::vec3{ 0.8f, 0.1f, 0.08f } },
+														std::tuple{ "Crimson Cube", 0.0f, 0, glm::vec3{ 0.65f, 0.08f, 0.25f } },
+														std::tuple{ "Brick Cube", 1.0f, 0, glm::vec3{ 0.7f, 0.25f, 0.12f } },
+														std::tuple{ "Orange Cube", -0.5f, 1, glm::vec3{ 0.95f, 0.45f, 0.05f } },
+														std::tuple{ "Amber Cube", 0.5f, 1, glm::vec3{ 0.95f, 0.62f, 0.08f } },
+														std::tuple{ "Yellow Cube", 0.0f, 2, glm::vec3{ 0.98f, 0.82f, 0.15f } } })
+		{
+			add_shape(
+				engine,
+				pyramid,
+				name,
+				Shape_Primitive::CUBE,
+				glm::vec3{ SIDE },
+				{ column * (SIDE + 0.015f), SIDE * (static_cast<float>(row) + 0.5f), 0.0f },
+				color);
+		}
+	}
+
+	// A star on a pole with two planets and a moon, in nested groups: turning a group turns what orbits in it
+	void add_planetary_system(Core* engine)
+	{
+		auto system = add_group(engine, nullptr, "Planetary System", { 1.33f, 0.0f, 0.25f });
+		add_shape(engine, system, "Stand", Shape_Primitive::CYLINDER, { 0.42f, 0.05f, 0.42f }, { 0.0f, 0.025f, 0.0f }, glm::vec3{ 0.18f });
+		add_shape(engine, system, "Pole", Shape_Primitive::CYLINDER, { 0.04f, 0.95f, 0.04f }, { 0.0f, 0.5f, 0.0f }, glm::vec3{ 0.18f });
+		add_shape(
+			engine,
+			system,
+			"Star",
+			Shape_Primitive::SPHERE,
+			glm::vec3{ 0.34f },
+			{ 0.0f, 1.1f, 0.0f },
+			glm::vec3{ 1.0f, 0.75f, 0.1f });
+
+		auto blue_orbit = add_group(engine, system, "Blue Orbit", { 0.0f, 1.1f, 0.0f });
+		auto blue_world = add_group(engine, blue_orbit, "Blue World", { -0.42f, -0.12f, 0.2f });
+		add_shape(
+			engine,
+			blue_world,
+			"Blue Planet",
+			Shape_Primitive::SPHERE,
+			glm::vec3{ 0.16f },
+			glm::vec3{ 0.0f },
+			glm::vec3{ 0.1f, 0.35f, 0.9f });
+		add_shape(engine, blue_world, "Moon", Shape_Primitive::SPHERE, glm::vec3{ 0.06f }, { -0.05f, 0.17f, 0.04f }, glm::vec3{ 0.75f });
+
+		auto steel_orbit = add_group(engine, system, "Steel Orbit", { 0.0f, 1.1f, 0.0f });
+		auto steel = add_shape(engine, steel_orbit, "Steel Planet", Shape_Primitive::SPHERE, glm::vec3{ 0.22f }, { 0.36f, 0.3f, -0.1f });
+		set_material_by_name(engine, steel, "Chrome");
+	}
+
+	// Three panes of colored glass that overlap, and a glass sphere, in front of the monument
+	void add_glass(Core* engine)
+	{
+		auto panes = add_group(engine, nullptr, "Colored Panes", { -0.6f, 0.0f, 1.55f });
+		panes->set_rotation_in_euler_angles(glm::vec3{ 0.0f, 18.0f, 0.0f });
+		for (const auto& [name, offset, color] :
+			 { std::tuple{ "Magenta Pane", glm::vec3{ -0.22f, 0.3f, -0.1f }, glm::vec3{ 0.95f, 0.1f, 0.6f } },
+			   std::tuple{ "Cyan Pane", glm::vec3{ 0.0f, 0.3f, 0.0f }, glm::vec3{ 0.05f, 0.75f, 0.95f } },
+			   std::tuple{ "Lime Pane", glm::vec3{ 0.22f, 0.3f, 0.1f }, glm::vec3{ 0.45f, 0.95f, 0.1f } } })
+		{
+			add_shape(engine, panes, name, Shape_Primitive::CUBE, { 0.36f, 0.6f, 0.02f }, offset, color, 0.4f);
+		}
+
+		auto glass = add_shape(engine, nullptr, "Glass Sphere", Shape_Primitive::SPHERE, glm::vec3{ 0.46f }, { 0.7f, 0.23f, 1.3f });
+		set_material_by_name(engine, glass, "Dynamic Glass");
+	}
+
+	// Two faint volumes that cannot be selected, around the planetary system and around the pyramid
+	void add_helpers(Core* engine)
+	{
+		make_helper(add_shape(
+			engine,
+			nullptr,
+			"Orbit Helper",
+			Shape_Primitive::SPHERE,
+			glm::vec3{ 1.15f },
+			{ 1.33f, 1.1f, 0.25f },
+			glm::vec3{ 0.35f, 0.55f, 1.0f },
+			0.1f));
+		auto bounds = add_shape(
+			engine,
+			nullptr,
+			"Pyramid Bounds Helper",
+			Shape_Primitive::CUBE,
+			{ 1.05f, 1.0f, 0.42f },
+			{ -1.38f, 0.501f, 0.1f },
+			glm::vec3{ 1.0f, 0.8f, 0.2f },
+			0.1f);
+		bounds->set_rotation_in_euler_angles(glm::vec3{ 0.0f, 22.0f, 0.0f });
+		make_helper(bounds);
+	}
+}
 
 void setup_example_scene(Core* engine)
 {
-	// retrieve the node manager and scene manager from the engine
-	auto& node_manager  = engine->get_node_manager();
-	auto& scene_manager = engine->get_scene_manager();
+	add_camera(engine, glm::vec3{ 0.0f, 2.1f, 6.2f }, glm::vec3{ 0.0f, 0.8f, -0.2f });
+	add_sky_lights(engine);
+	add_ground(engine);
+	add_colonnade(engine);
+	add_monument(engine);
+	add_pyramid(engine);
+	add_planetary_system(engine);
+	add_glass(engine);
+	add_helpers(engine);
+	load_sample_skybox(engine, "day_sky");
 
-	// create a camera with a placeholder name and default parameters
-	auto camera = std::make_shared<Camera>("Camera");
-
-	// convert the camera's id to string and set it as part of the camera's name
-	camera->set_name(String_Utils::generate_id_prefixed_name(camera));
-
-	// set the camera as the active camera in the scene manager and add it to
-	// the node manager
-	scene_manager->set_camera(camera);
-	node_manager->add_node(std::move(camera));
-
-	// create a directional light and add it along with its gizmo to the node
-	// manager
-	auto directional_light = std::make_shared<Directional_Light>(
-		"Directional Light",
-		glm::vec3{ 0.1f },                   // ambient color (default)
-		glm::vec4{ 1.0f, 1.0f, 0.7f, 1.0f }, // diffuse color (overridden)
-		glm::vec3{ 1.0f },                   // specular color (override required although it is the
-											 // default)
-		glm::vec3{ 2.4f, 8.0f, -3.0f },      // position (overridden)
-		glm::vec3{ -0.2f, -0.8, 0.5f }       // direction (overridden)
-	);
-	// convert the light's id to string and set it as part of the light's name
-	directional_light->set_name(String_Utils::generate_id_prefixed_name(directional_light));
-
-	// create the gizmo child (the light has been fully constructed and placed
-	// in a shared_ptr)
-	directional_light->create_gizmo();
-	// add the gizmo child to the node manager
-	// before moving the light (renderer skips it via parent check)
-	auto directional_light_gizmo = directional_light->get_gizmo();
-	if (directional_light_gizmo)
-		node_manager->add_node(std::move(directional_light_gizmo));
-	node_manager->add_node(std::move(directional_light));
-
-	// create a point light and add it along with its gizmo to the node manager
-	auto point_light = std::make_shared<Point_Light>(
-		"Point Light",
-		glm::vec3{ 0.1f },                   // ambient color (default)
-		glm::vec4{ 0.3f, 0.9f, 1.0f, 1.0f }, // diffuse color (overridden)
-		glm::vec3{ 1.0f },                   // specular color (same as default)
-		glm::vec3{ -0.6f, 3.2f, 3.2f }       // position (overridden)
-	);
-	// convert the light's id to string and set it as part of the light's name
-	point_light->set_name(String_Utils::generate_id_prefixed_name(point_light));
-
-	// create the gizmo child (the light has been fully constructed and placed
-	// in a shared_ptr)
-	point_light->create_gizmo();
-	// add the gizmo child to the node manager
-	// before moving the light (renderer skips it via parent check)
-	auto point_light_gizmo = point_light->get_gizmo();
-	if (point_light_gizmo)
-		node_manager->add_node(std::move(point_light_gizmo));
-	node_manager->add_node(std::move(point_light));
-
-	// create a spotlight and add it along with its gizmo to the node manager
-	auto spotlight = std::make_shared<Spotlight>(
-		"Spotlight",
-		glm::vec3{ 0.1f },                   // ambient color (override required
-											 // although it is the default)
-		glm::vec4{ 1.0f, 0.4f, 0.4f, 1.0f }, // diffuse color (overridden)
-		glm::vec3{ 1.0f },                   // specular color (override required although it is the
-											 // default)
-		glm::vec3{ 3.0f, -0.3f, -0.9f },     // position (overridden)
-		glm::vec3{ -0.8f, 0.3f, 0.6f },      // direction (overridden)
-		glm::cos(glm::radians(15.0f)),       // inner cut-off (overridden)
-		glm::cos(glm::radians(32.5f))        // outer cut-off (overridden)
-	);
-	// convert the light's id to string and set it as part of the light's name
-	spotlight->set_name(String_Utils::generate_id_prefixed_name(spotlight));
-
-	// create the gizmo child (the light has been fully constructed and placed
-	// in a shared_ptr)
-	spotlight->create_gizmo();
-	// add the gizmo child to the node manager
-	// before moving the light (renderer skips it via parent check)
-	auto spotlight_gizmo = spotlight->get_gizmo();
-	if (spotlight_gizmo)
-		node_manager->add_node(std::move(spotlight_gizmo));
-	node_manager->add_node(std::move(spotlight));
-
-	// create a composite model hierarchy mixing shapes and an Assimp model
-	auto root_group = std::make_shared<Model>("Root Group");
-
-	// convert the model's id to string and set it as part of the model's name
-	root_group->set_name(String_Utils::generate_id_prefixed_name(root_group));
-
-	// create a shapes group to hold multiple shapes as children of the root
-	// group
-	auto shapes_group = std::make_shared<Model>(
-		"Shapes Group",
-		Node_Type::COMPOSITE_MODEL,
-		glm::vec3{ 0.0f, 0.0f, -2.5f } // position (overridden - offset from root)
-	);
-
-	// convert the model's id to string and set it as part of the model's name
-	shapes_group->set_name(String_Utils::generate_id_prefixed_name(shapes_group));
-
-	// create three shapes with different colors and transformations as children
-	// of the shapes group
-	auto red_cube = std::make_shared<Shape_Model>(
-		"Red Cube Shape",
-		cube_vertices_vector,
-		cube_indices_vector,
-		glm::vec3{ -1.0f, 0.0f, 0.0f },                          // position (overridden - local offset from parent)
-		glm::quat(glm::vec3{ 0.0f, glm::radians(15.0f), 0.0f }), // rotation (overridden)
-		glm::vec3{ 0.8f }                                        // scale (overridden)
-	);
-	auto blue_cube = std::make_shared<Shape_Model>(
-		"Blue Cube Shape",
-		cube_vertices_vector,
-		cube_indices_vector,
-		glm::vec3{ 1.0f, 0.0f, 0.0f },                            // position (overridden - local offset from parent)
-		glm::quat(glm::vec3{ 0.0f, glm::radians(-25.0f), 0.0f }), // rotation (overridden)
-		glm::vec3{ 0.6f }                                         // scale (overridden)
-	);
-	auto green_plane = std::make_shared<Shape_Model>(
-		"Green Plane",
-		plane_vertices_vector,
-		plane_indices_vector,
-		glm::vec3{ 0.0f, 0.75f, 0.0f },                           // position (overridden - local offset from parent)
-		glm::quat(glm::vec3{ glm::radians(-90.0f), 0.0f, 0.0f }), // rotation (overridden - vertical plane)
-		glm::vec3{ 2.5f }                                         // scale (overridden)
-	);
-	green_plane->set_is_two_sided(true); // set the plane to be two-sided for transparency
-
-	// give each shape its own color, which overrides the one of its material (the default one), and make the plane
-	// half transparent (an opacity below 1)
-	red_cube->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.9f, 0.2f, 0.2f });
-	blue_cube->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.2f, 0.2f, 0.9f });
-	green_plane->set_material_override(Material::COLOR_PARAMETER, glm::vec3{ 0.3f, 0.9f, 0.3f });
-	green_plane->set_material_override(Material::OPACITY_PARAMETER, 0.5f);
-
-	// convert the red cube's id to string and set it as part of the shape's
-	// name
-	red_cube->set_name(String_Utils::generate_id_prefixed_name(red_cube));
-
-	// convert the blue cube's id to string and set it as part of the shape's
-	// name
-	blue_cube->set_name(String_Utils::generate_id_prefixed_name(blue_cube));
-
-	// convert the green plane's id to string and set it as part of the shape's
-	// name
-	green_plane->set_name(String_Utils::generate_id_prefixed_name(green_plane));
-
-	// attach shapes under the shapes group
-	shapes_group->add_child(red_cube);
-	shapes_group->add_child(blue_cube);
-	shapes_group->add_child(green_plane);
-
-	// attach the shapes group under the root group
-	root_group->add_child(shapes_group);
-
-	// create an Assimp model as a child of the root group and add it to the
-	// node manager
-	std::string model_file_path = engine->get_asset_path("models/gltf/teapot/teapot.gltf");
-	if (std::filesystem::exists(model_file_path))
-	{ // check if the file exists before loading it
-		auto model = std::make_shared<Assimp_Model>(
-			"Teapot",
-			model_file_path,               // model file path
-			glm::vec3{ 0.0f, 0.0f, 3.0f }, // position (overridden - offset from root)
-			glm::quat(glm::vec3{ 0.0f }),  // rotation (default)
-			glm::vec3{ 0.25f }             // scale (overridden)
-		);
-		model->set_material_override(Material::OPACITY_PARAMETER, 0.5f); // half transparent
-		// remove the path and the extension from the file path for the model's
-		// name
-		std::string model_name = model_file_path.substr(
-			model_file_path.find_last_of("/\\") + 1,
-			model_file_path.find_last_of('.') - model_file_path.find_last_of("/\\") - 1);
-		// uppercase the first letter of the model's name
-		model_name[0] = std::toupper(model_name[0]);
-		// convert the model's id to string and set it as part of the model's
-		// name
-		model->set_name(String_Utils::generate_id_prefixed_name(model));
-		// attach Assimp model under the root group
-		root_group->add_child(model);
-		// add the Assimp model to the node manager
-		node_manager->add_node(model);
-	}
-	else
-	{ // if the file does not exist, print an error message
-		std::cerr << "[WARNING::EXAMPLE_SCENE::setup_example_scene] Assimp model not found: " << model_file_path << std::endl;
-	}
-
-	// add all unregistered selectable nodes in the hierarchy
-	// to the node manager to register them for selection/picking
-	node_manager->add_node(root_group);
-	node_manager->add_node(shapes_group);
-	node_manager->add_node(red_cube);
-	node_manager->add_node(blue_cube);
-	node_manager->add_node(green_plane);
-
-	// load an HDR skybox texture and set it as the skybox in the scene manager
-	std::string skybox_file_path = engine->get_asset_path("skyboxes/hdr/tiergarten_4k.hdr");
-	if (std::filesystem::exists(skybox_file_path))
-	{ // check if the file exists before loading it
-		scene_manager->load_skybox(skybox_file_path);
-	}
-	else
-	{ // if the file does not exist, print an error message
-		std::cerr << "[ERROR::EXAMPLE_SCENE::setup_example_scene] Skybox file not found: " << skybox_file_path << std::endl;
-	}
-
-	// print a success message indicating the example scene setup is complete
-	std::cout << "[SUCCESS::EXAMPLE_SCENE::setup_example_scene] Example scene setup "
-				 "completed successfully"
-			  << std::endl;
+	std::cout << "[SUCCESS::EXAMPLE_SCENE::setup_example_scene] Example scene setup completed successfully" << std::endl;
 }
