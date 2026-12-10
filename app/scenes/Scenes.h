@@ -32,6 +32,10 @@ const Scene_Info* find_scene(std::string_view name);
 // camera, lights, and a skybox
 void setup_example_scene(Core* engine);
 
+// Sets up a workshop scene in metres (a workbench with models, a wall with a mirror, and helper volumes), with a camera,
+// lights, and a skybox
+void setup_workshop_scene(Core* engine);
+
 // Set up test scenes for reflective and refractive materials (with dynamic environment maps)
 void setup_test_scene_reflective_1(Core* engine);
 void setup_test_scene_reflective_2(Core* engine);

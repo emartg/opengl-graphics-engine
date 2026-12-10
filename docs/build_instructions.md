@@ -365,7 +365,7 @@ Do not reuse a build directory previously configured with MinGW, Visual Studio, 
 
 The App accepts the following command-line options:
 
-- `--scene NAME` (or `--scene=NAME`): load the scene with the given name (`example` by default). The scenes are registered in `app/scenes/Scenes.cpp`: the example scene, and test scenes for reflective and refractive materials and for performance (stress tests).
+- `--scene NAME` (or `--scene=NAME`): load the scene with the given name (`example` by default). The scenes are registered in `app/scenes/Scenes.cpp`: the example scene, the workshop scene, and test scenes for reflective and refractive materials and for performance (stress tests).
 - `--objects N` (or `--objects=N`): number of objects of the scenes that allow choosing it (the stress test scenes, e.g., `--scene geometric-stress-1 --objects 5000`).
 - `--assets-dir PATH` (or `--assets-dir=PATH`): use the assets in `PATH` instead of the assets directory that the engine finds. It must be an existing directory (otherwise the App fails before starting). It is useful to try the ASSETS window and the Material Editor, which change files, on a copy of the assets: without the option, a development build changes the files of the source tree (see [Resources and Assets Location](#resources-and-assets-location)).
 - `--list-scenes`: print the available scenes, with their descriptions, and exit.
