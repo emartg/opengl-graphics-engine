@@ -4,9 +4,12 @@
  * descriptors of the shape and light assets and builds the nodes that they describe, so that the basic shapes and the
  * lights are assets like the materials: ordinary files that a user can move, duplicate, and change.
  *
- * A shape descriptor (<name>.shape.json) names a built-in shape and its parameters ("size", "color", and "two_sided"
- * are optional; the size is in metres, a plane has a width and a depth, and the color is RGB or RGBA from 0 to 1):
+ * A shape descriptor (<name>.shape.json) names a built-in shape ("cube", "sphere", "cylinder", or "plane") and its
+ * parameters ("size", "color", and "two_sided" are optional; the size is in metres, a plane has a width and a depth, the
+ * others a width, a height, and a depth (a sphere is stretched into an ellipsoid and a cylinder, whose axis is vertical,
+ * into an elliptic one), and the color is RGB or RGBA from 0 to 1):
  * { "name": "Cube Shape", "shape": "cube", "size": [ 2.0, 2.0, 2.0 ], "color": [ 0.9, 0.2, 0.2 ] }
+ * { "name": "Sphere Shape", "shape": "sphere", "size": [ 2.0, 2.0, 2.0 ] }
  * { "name": "Plane Shape", "shape": "plane", "size": [ 2.0, 2.0 ], "two_sided": true }
  * The color of a shape is an override of the color parameter of the material that draws it, and the alpha of an RGBA
  * color is an override of its opacity (see Node::set_material_override). A shape without a color overrides nothing, so
@@ -41,8 +44,10 @@
 // Built-in shapes that a shape descriptor can name
 enum class Shape_Primitive
 {
-	CUBE, // a box (its size is its width, height, and depth)
-	PLANE // a flat rectangle facing up (its size is its width and depth)
+	CUBE,     // a box (its size is its width, height, and depth)
+	SPHERE,   // a sphere (its size is its width, height, and depth: the diameters of an ellipsoid)
+	CYLINDER, // a cylinder on the vertical axis with a cap at each end (its size is its width, height, and depth)
+	PLANE     // a flat rectangle facing up (its size is its width and depth)
 };
 
 // Contents of a shape descriptor file
@@ -96,7 +101,7 @@ public:
 	static std::optional<Light_Descriptor> load_light_descriptor(const std::filesystem::path& file, std::string& error);
 
 	// Returns the scale of the node of a shape descriptor in a scene with the given number of units per metre: its size
-	// divided by the size of the built-in shape (a cube and a plane are 2 units across), or 1 on each axis without a size
+	// divided by the size of the built-in shape (each of the built-in shapes is 2 units across), or 1 on each axis without a size
 	static glm::vec3 get_shape_scale(const Shape_Descriptor& descriptor, GLfloat units_per_metre);
 
 	// Builds the node of a shape descriptor at a position (in the units of the scene), named "{id: N} <name>". It needs an

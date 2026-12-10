@@ -1,0 +1,5 @@
+{
+  "name": "Sphere Shape",
+  "shape": "sphere",
+  "size": [2.0, 2.0, 2.0]
+}
