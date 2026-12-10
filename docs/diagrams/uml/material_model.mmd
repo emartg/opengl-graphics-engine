@@ -1,0 +1,156 @@
+---
+config:
+  layout: elk
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+  class:
+    useMaxWidth: false
+---
+%% Module: Core. Belongs to architecture_overview (the boxes "Managers and Libraries" and "Scene Entities"): the shader and material
+%% model. Shaders and materials are data: each is described by a descriptor file (<name>.shader.json in resources/shaders,
+%% <name>.material.json in the assets), which its library reads and turns into a Shader or a Material. A node draws with its material
+%% and overrides the parameters that the material does not block; Object_Parameters lists them for a GUI. The classes with a dashed
+%% border are detailed in another diagram: the two libraries in managers_subsystem, Node in scene_entities_subsystem, and
+%% Shader_Preprocessor in utilities_and_geometry_data.
+classDiagram
+    direction TB
+    class Shader_Library {
+        <<library>>
+        +load_directory(dir) bool
+        +get(name) Shader
+    }
+    class Shader_Descriptor {
+        <<struct>>
+        +string name
+        +path vertex_path, geometry_path, fragment_path
+        +vector~string~ texture_slots
+        +Material_Parameters parameter_defaults
+    }
+    class Shader {
+        <<entity>>
+        -GLuint shader_program_id
+        -vector~string~ texture_slots
+        -Material_Parameters parameter_defaults
+        -map uniforms
+        +compile() bool
+        +use()
+        +get_uniforms() map
+        +set_float(name, value)
+        +set_vec3(name, value)
+        +set_mat4(name, value)
+    }
+    class Uniform_Location_Cache {
+        <<helper>>
+        -unordered_map locations
+        +get(name, lookup) GLint
+        +clear()
+    }
+    class Shader_Preprocessor {
+        <<utility>>
+        +load(path)$ Shader_Source
+    }
+    class Material_Library {
+        <<library>>
+        +load_directory(dir, shaders) bool
+        +save(material, file)$ bool
+    }
+    class Material_Descriptor {
+        <<struct>>
+        +string name, shader_name
+        +Material_Parameters parameters
+        +set~string~ blocked_overrides
+        +map texture_paths
+        +bool supports_instancing
+        +Environment_Mode environment_mode
+        +unsigned environment_resolution
+    }
+    class Material {
+        <<asset>>
+        -string name
+        -path file_path
+        -Material_Parameters parameters
+        -Material_Textures textures
+        -set~string~ blocked_overrides
+        -bool supports_instancing
+        -Environment_Mode environment_mode
+        +apply(overrides)
+        +is_override_allowed(name) bool
+        +get_allowed_overrides(overrides)
+        +get_color(overrides) vec3
+        +get_opacity(overrides) float
+        +get_parameter_value(name, fallback, overrides)
+        +can_instance_overrides(overrides) bool
+        +get_shader_parameters(shader)$
+    }
+    class Material_Value {
+        <<variant>>
+        float, bool, vec2, vec3, or vec4
+    }
+    class Environment_Mode {
+        <<enumeration>>
+        NONE
+        SKYBOX
+        DYNAMIC
+    }
+    class Texture {
+        <<entity>>
+        -GLuint texture_id
+        -Texture_Type texture_type
+        +load_texture_from_file(path)
+        +load_hdr_texture_from_file(path)
+        +load_cubemap_from_files(faces)
+        +bind(unit)
+    }
+    class Node {
+        <<abstract entity>>
+        #Material material
+        #Material_Parameters material_overrides
+    }
+    class Object_Parameters {
+        <<static helper>>
+        +get_parameters(materials, overrides)$
+        +count_overridden(parameters)$
+        +is_color(name, value)$ bool
+        +describe_value(name, value)$ string
+    }
+    class Object_Parameter {
+        <<struct>>
+        +string name
+        +Material_Value value, material_value
+        +const Material* material
+        +bool is_overridden
+        +string disabled_reason
+    }
+    Shader_Library ..> Shader_Descriptor : reads
+    Shader_Library o-- Shader
+    Shader *-- Uniform_Location_Cache
+    Shader ..> Shader_Preprocessor : resolves includes
+    Material_Library ..> Material_Descriptor : reads, writes
+    Material_Library o-- Material
+    Material_Library ..> Shader_Library : finds shaders in
+    Material --> Shader : drawn with
+    Material --> Texture : texture slots
+    Material --> Environment_Mode
+    Material --> Material_Value : parameters by name
+    Node --> Material : drawn with
+    Object_Parameters ..> Material : reads
+    Object_Parameters ..> Object_Parameter : returns
+    note "Colors of the blocks:<br/>purple: libraries<br/>yellow: scene entities and materials<br/>teal: helpers<br/>grey: data (structs, variants, enumerations)<br/>dashed border: detailed in another diagram"
+    style Shader_Library fill:#ece4f7,stroke:#8a6cc0,stroke-dasharray:6 4
+    style Material_Library fill:#ece4f7,stroke:#8a6cc0,stroke-dasharray:6 4
+    style Shader fill:#fff2cc,stroke:#c9a227
+    style Texture fill:#fff2cc,stroke:#c9a227
+    style Material fill:#fff2cc,stroke:#c9a227,stroke-width:2px
+    style Node fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Uniform_Location_Cache fill:#dcf0f0,stroke:#3d9a9a
+    style Object_Parameters fill:#dcf0f0,stroke:#3d9a9a
+    style Shader_Preprocessor fill:#dcf0f0,stroke:#3d9a9a,stroke-dasharray:6 4
+    style Shader_Descriptor fill:#f2f2f2,stroke:#8c8c8c
+    style Material_Descriptor fill:#f2f2f2,stroke:#8c8c8c
+    style Material_Value fill:#f2f2f2,stroke:#8c8c8c
+    style Environment_Mode fill:#f2f2f2,stroke:#8c8c8c
+    style Object_Parameter fill:#f2f2f2,stroke:#8c8c8c

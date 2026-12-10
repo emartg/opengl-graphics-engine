@@ -10,87 +10,112 @@ config:
   class:
     useMaxWidth: false
 ---
-%% Module: Core. Belongs to architecture_overview (the box "Scene entities"). Shader and Texture are nodes of the scene graph too.
+%% Module: Core. Belongs to architecture_overview (the box "Scene Entities"). Every node of the scene graph derives from Node; Shader
+%% and Texture are nodes too. A node has no color of its own: its material (or the material of each mesh, or "Default") draws it, and
+%% the node overrides the parameters that the material allows. The classes with a dashed border are detailed in another diagram: Shader,
+%% Texture, and Material in material_model, Line in utilities_and_geometry_data.
 classDiagram
     direction LR
     class Node {
-        <<abstract>>
+        <<abstract entity>>
         #uint32 id
         #string name
         #Node_Type type
-        #position, rotation, scale
+        #vec3 position, scale
+        #quat rotation
+        #Material material
+        #Material_Parameters material_overrides
+        #bool is_visible, is_movable, is_deletable
+        #bool is_selectable, can_be_parent
         +draw()* const
         +draw(shader)* const
-        +load()
         +add_child(child)
         +remove_child(child)
-        +get_children()
-        +is_composite() bool
-        +get_world_model_matrix()
+        +set_material_override(name, value)
+        +get_world_model_matrix() mat4
         +get_world_bounding_box()
     }
     class Model {
         <<entity>>
         +draw() const
+        +draw(shader) const
     }
     class Assimp_Model {
         <<entity>>
         -load_assimp_model(path)
+        -process_mesh(mesh, scene) Mesh
     }
     class Shape_Model {
         <<entity>>
         -create_mesh()
     }
     class Light {
-        <<abstract>>
-        #ambient, diffuse, specular
+        <<abstract entity>>
+        #vec3 ambient, diffuse, specular
         #Light_Type light_type
         +create_gizmo()*
-        +get_gizmo()
+        +get_gizmo() Node
+        +set_gizmo_scale(scale) bool
     }
     class Directional_Light {
         <<entity>>
+        +set_direction_and_align_gizmo(direction)
         +update_gizmo_direction_line()
     }
     class Point_Light {
         <<entity>>
-        +create_gizmo()
+        -GLfloat constant, linear, quadratic
+        +get_range() GLfloat
+        +set_range(range) bool
     }
     class Spotlight {
         <<entity>>
-        +create_gizmo()
+        -GLfloat inner_cutoff, outer_cutoff
+        +set_range(range) bool
     }
     class Camera {
         <<entity>>
-        +get_view_matrix()
-        +process_keyboard(...)
-        +process_mouse_rotation(...)
+        -GLfloat yaw, pitch, zoom
+        -GLfloat near_plane, far_plane
+        -GLfloat units_per_metre
+        +get_view_matrix() mat4
+        +get_projection_matrix(width, height)
+        +set_clip_planes(near, far) bool
+        +apply_units(units_per_metre) bool
+        +look_at(target) bool
+        +get_ray(x, y, width, height) Ray
     }
     class Texture {
         <<entity>>
-        -Texture_Type texture_type
         +bind(unit)
-        +load_cubemap_from_files(faces)
     }
     class Shader {
         <<entity>>
-        +compile() bool
         +use()
-        +set_mat4(...)
+    }
+    class Material {
+        <<asset>>
+        +apply(overrides)
+        +get_color(overrides) vec3
+        +get_opacity(overrides) float
     }
     class Mesh {
+        <<geometry>>
         +draw()
         +get_bounding_box()
+        +set_material(material)
     }
     class Mesh_Geometry {
+        <<geometry>>
         -vector~Vertex~ vertices
         -vector~uint~ indices
         +get_or_create(vertices, indices)$
         +get_indices()
         +draw()
     }
-    class Material {
-        +apply()
+    class Line {
+        <<gizmo primitive>>
+        +draw()
     }
     Node <|-- Model
     Node <|-- Light
@@ -103,9 +128,25 @@ classDiagram
     Light <|-- Point_Light
     Light <|-- Spotlight
     Node o-- Node : children
-    Node --> Mesh : meshes
-    Node --> Texture : textures
+    Node *-- Mesh : meshes
     Node --> Material : material
     Mesh --> Mesh_Geometry : shared
-    Mesh --> Material
-    Light ..> Shape_Model : gizmo child
+    Mesh --> Material : own material
+    Light ..> Shape_Model : creates its gizmo
+    Directional_Light *-- Line : direction line
+    note "Colors of the blocks:<br/>yellow: scene entities and materials<br/>grey: geometry data<br/>teal: helpers<br/>dashed border: detailed in another diagram"
+    style Node fill:#fff2cc,stroke:#c9a227,stroke-width:2px
+    style Model fill:#fff2cc,stroke:#c9a227
+    style Assimp_Model fill:#fff2cc,stroke:#c9a227
+    style Shape_Model fill:#fff2cc,stroke:#c9a227
+    style Light fill:#fff2cc,stroke:#c9a227
+    style Directional_Light fill:#fff2cc,stroke:#c9a227
+    style Point_Light fill:#fff2cc,stroke:#c9a227
+    style Spotlight fill:#fff2cc,stroke:#c9a227
+    style Camera fill:#fff2cc,stroke:#c9a227
+    style Texture fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Shader fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Material fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Mesh fill:#f2f2f2,stroke:#8c8c8c
+    style Mesh_Geometry fill:#f2f2f2,stroke:#8c8c8c
+    style Line fill:#dcf0f0,stroke:#3d9a9a,stroke-dasharray:6 4
