@@ -13,7 +13,10 @@ namespace
 {
 	// Scenes of the App, with the default scene first. The scenes without a number of objects ignore it
 	constexpr std::array<Scene_Info, 8> SCENES{ {
-		{ "example", "Camera, lights, shapes, an imported model, and a skybox", 0, [](Core* engine, int) { setup_example_scene(engine); } },
+		{ "example",
+		  "Basic shapes in the open: a mirror monument, a colonnade, a cube pyramid, and planets",
+		  0,
+		  [](Core* engine, int) { setup_example_scene(engine); } },
 		{ "reflective-1",
 		  "Mirror plane reflecting the scene (dynamic environment map)",
 		  0,

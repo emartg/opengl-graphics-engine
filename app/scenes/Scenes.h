@@ -28,7 +28,8 @@ std::span<const Scene_Info> get_scenes();
 // Returns the scene with the given name, or nullptr if there is none
 const Scene_Info* find_scene(std::string_view name);
 
-// Sets up an example scene with a camera, lights, shapes, an imported model, and a skybox
+// Sets up an example scene of basic shapes in metres (a mirror monument, a colonnade, a pyramid of cubes, and planets), with a
+// camera, lights, and a skybox
 void setup_example_scene(Core* engine);
 
 // Set up test scenes for reflective and refractive materials (with dynamic environment maps)
