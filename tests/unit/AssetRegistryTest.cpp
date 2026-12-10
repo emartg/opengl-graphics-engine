@@ -448,3 +448,19 @@ TEST(AssetRegistryTest, FindsTheCubemapSkyboxesOfTheEngineAssets)
 	EXPECT_EQ(registry.find_by_path("union_square_INVALID"), nullptr);
 	EXPECT_EQ(registry.get_assets_in_folder("union_square_INVALID").size(), 6u);
 }
+
+TEST(AssetRegistryTest, FindsEverySampleSkyboxOfTheEngineAssets)
+{
+	const fs::path sample_dir = fs::path{ ENGINE_UNIT_TESTS_ASSETS_DIR } / "skyboxes" / "faces" / "sample";
+
+	Asset_Registry registry;
+	ASSERT_TRUE(registry.scan(sample_dir));
+
+	for (const char* name :
+		 { "day_sky", "cloudy_sky", "sunset_sky", "overcast_sky", "night_sky", "basement_workshop", "basement_workshop_night" })
+	{
+		const Asset* skybox = registry.find_by_path(name);
+		ASSERT_NE(skybox, nullptr) << name;
+		EXPECT_EQ(skybox->type, Asset_Type::SKYBOX) << name;
+	}
+}
