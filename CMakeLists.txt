@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.26...4.2)
 cmake_policy(VERSION 3.26...4.2)
 
 # Project name, version and languages
-project(EngineProject VERSION 0.9.0 LANGUAGES C CXX)
+project(EngineProject VERSION 0.10.0 LANGUAGES C CXX)
 
 # Set C++ standard (only when the Engine is the top-level project,
 # so that other consumers can keep their own C++ standard)

@@ -169,7 +169,7 @@ The captures are taken on a virtual display with Mesa's software renderer (the f
 
 ## Current Status
 
-This engine is a **beta prototype** (v0.9.0) - functional and usable, but not production-ready. Known limitations include:
+This engine is a **beta prototype** (v0.10.0) - functional and usable, but not production-ready. Known limitations include:
 
 - No shadows, normal mapping, or physically based materials yet.
 - Transparent objects become expensive (>500 objects).
@@ -184,7 +184,7 @@ See the full [Limitations and Known Issues](docs/limitations.md) document for a 
 
 ## Future Roadmap
 
-The planned releases (the asset and material workflow of the editor, deferred shading and shadows, normal mapping and PBR, order-independent transparency and particles, editor improvements) and longer-term features are outlined in the [Future Work](docs/future_work.md) document. The development and release process is described in the [Development Workflow](docs/development_workflow.md) document.
+The planned releases (deferred shading and shadows, normal mapping and PBR, order-independent transparency and particles, editor improvements) and longer-term features are outlined in the [Future Work](docs/future_work.md) document. The development and release process is described in the [Development Workflow](docs/development_workflow.md) document.
 
 ---
 

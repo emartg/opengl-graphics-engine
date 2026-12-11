@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-10
+
 ### Added
 
 - Chronograms of the real progress of the engine since September 2026 (`docs/diagrams/chronology/`): a timeline of the releases and milestones, shown in `docs/future_work.md`, and gantt charts of the merged work by topic on its real dates (up to v0.9.0, and v0.10.0 in three parts).
@@ -194,6 +196,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 See the [v0.8.1 release](https://github.com/emartg/opengl-graphics-engine/releases/tag/v0.8.1). Earlier versions are documented in their [GitHub releases](https://github.com/emartg/opengl-graphics-engine/releases).
 
-[Unreleased]: https://github.com/emartg/opengl-graphics-engine/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/emartg/opengl-graphics-engine/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/emartg/opengl-graphics-engine/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/emartg/opengl-graphics-engine/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/emartg/opengl-graphics-engine/releases/tag/v0.8.1
