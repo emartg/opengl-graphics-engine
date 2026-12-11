@@ -153,3 +153,21 @@ The following UML diagrams (Figs. 4-11) detail the package layout, class hierarc
 <img src="diagrams/uml/utilities_and_geometry_data.png" alt="utilities_and_geometry_data" title="Utilities and Geometry Data" style="height:800px; width:auto;" />
 </div>
 <p><i>Fig 11. Utilities and Geometry Data</i></p>
+
+## How It Works
+
+The diagrams of this section show the engine at work rather than its classes.
+
+**The life of an application** (Fig. 12): the application creates a `GLFW_Renderer` with its GUI layer, gives it to the `Core`, and calls `init()`, which finds the resources and assets directories, creates the window and the OpenGL context, starts ImGui, and loads the shaders and then the materials. The application's scene is set up, `run()` renders the frames (each one as the render pipeline above describes), and `shutdown()` releases everything that owns OpenGL objects before the window and its context are destroyed.
+
+<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
+<img src="diagrams/sequence/startup_and_frame.png" alt="startup_and_frame" title="Startup, Frame, and Shutdown" style="height:1000px; width:auto;" />
+</div>
+<p><i>Fig 12. Startup, Frame, and Shutdown</i></p>
+
+**The scene graph** (Fig. 13), shown on the App's workshop scene (`--scene workshop`): groups are models without meshes that hold other nodes, whose transforms are relative to their parent; a light holds its gizmo as a child; and the flags of a node say what the user can do with it: the floor, the wall, and the parts of the workbench are protected (they cannot be moved or deleted), and the helper volumes cannot be selected, so that a click goes through them.
+
+<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
+<img src="diagrams/scene_graph/workshop_scene_graph.png" alt="workshop_scene_graph" title="Scene Graph of the Workshop Scene" style="height:700px; width:auto;" />
+</div>
+<p><i>Fig 13. Scene Graph of the Workshop Scene</i></p>

@@ -1,0 +1,69 @@
+---
+config:
+  layout: elk
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+    clusterBkg: "#fafafa"
+    clusterBorder: "#8c8c8c"
+---
+%% The scene graph of the App's workshop scene (app/scenes/Workshop_Scene.cpp, --scene workshop), as an example of the node model:
+%% groups (models without meshes) hold shapes, models, other groups, and lights; a light holds its gizmo as a child (a shape that the
+%% renderer draws in the gizmo pass); the flags of a node say what the user can do to it. The parent and child links are the arrows;
+%% a child's transform is relative to its parent. Repeated nodes are summed up ("4 legs").
+flowchart TB
+    Root(("Scene<br/>roots"))
+    Root --> Floor["Floor<br/>cube"]
+    Root --> Wall["Wall<br/>group"]
+    Wall --> Panel["Wall Panel<br/>cube"]
+    Wall --> Frame["Mirror Frame<br/>cube"]
+    Wall --> Mirror["Mirror<br/>cube, material Mirror"]
+    Root --> Bench["Workbench<br/>group"]
+    Bench --> Top["Bench Top<br/>cube"]
+    Bench --> Legs["4 legs<br/>cubes"]
+    Bench --> Shelf["Lower Shelf<br/>cube"]
+    Bench --> Objects["Bench Objects<br/>group"]
+    Objects --> Teapot["Teapot<br/>imported model"]
+    Objects --> Helmet["Construction Helmet<br/>imported model"]
+    Objects --> Toolbox["Toolbox<br/>group"]
+    Toolbox --> ToolboxParts["Body, 2 handle posts,<br/>Handle: shapes"]
+    Objects --> Ball["Steel Ball<br/>sphere, material Chrome"]
+    Objects --> Jar["Glass Jar<br/>cylinder"]
+    Bench --> Boxes["Cardboard Box,<br/>Parts Box: cubes"]
+    Bench --> Lamp["Desk Lamp<br/>group"]
+    Lamp --> LampParts["Base, Pole, Arm, Head:<br/>cylinders and a sphere"]
+    Lamp --> Spot["Lamp Spotlight<br/>spotlight"]
+    Spot --> SpotGizmo["gizmo"]
+    Root --> Bulb["Ceiling Bulb<br/>point light"]
+    Bulb --> BulbGizmo["gizmo"]
+    Root --> Sun["Window Light<br/>directional light"]
+    Sun --> SunGizmo["gizmo and<br/>direction line"]
+    Root --> Cone["Traffic Cone<br/>imported model"]
+    Root --> Curtain["Plastic Curtain<br/>plane, transparent"]
+    Root --> Helpers["Work Area Helper,<br/>Safety Zone Helper"]
+    subgraph Legend["Legend"]
+        direction TB
+        L1["Group (model without meshes)"]
+        L2["Shape or imported model"]
+        L3["Protected: cannot be moved or deleted by the user"]
+        L4["Helper: protected, two-sided, cannot be selected"]
+        L5["Light"]
+        L6["Gizmo of a light (its child)"]
+    end
+    classDef group fill:#e2f0d9,stroke:#5e9c3a,color:#333333
+    classDef model fill:#fff2cc,stroke:#c9a227,color:#333333
+    classDef protected fill:#fff2cc,stroke:#8a6cc0,stroke-width:3px,color:#333333
+    classDef helper fill:#f2f2f2,stroke:#8c8c8c,stroke-dasharray:6 4,color:#333333
+    classDef light fill:#fbe5d6,stroke:#d07a3a,color:#333333
+    classDef gizmo fill:#ffffff,stroke:#d07a3a,stroke-dasharray:6 4,color:#333333
+    classDef root fill:#dbe9f6,stroke:#4a7ab0,color:#333333
+    class Wall,Bench,Objects,Toolbox,Lamp,L1 group
+    class Teapot,Helmet,ToolboxParts,Ball,Jar,Boxes,LampParts,Cone,Curtain,L2 model
+    class Floor,Panel,Frame,Mirror,Top,Legs,Shelf,L3 protected
+    class Helpers,L4 helper
+    class Spot,Bulb,Sun,L5 light
+    class SpotGizmo,BulbGizmo,SunGizmo,L6 gizmo
+    class Root root
