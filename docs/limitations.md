@@ -1,7 +1,7 @@
 
 # Limitations and Known Issues
 
-As of version **v0.9.0**, the engine is functional but has several known constraints. These are grouped into architectural and performance limitations.
+As of version **v0.10.0**, the engine is functional but has several known constraints. These are grouped into architectural and performance limitations.
 
 ## Architectural Limitations
 

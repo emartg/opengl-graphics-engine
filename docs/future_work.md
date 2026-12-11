@@ -2,6 +2,16 @@
 
 Based on the experience gained and the limitations identified, the following improvements are proposed. The planned releases come first, followed by the improvements not yet assigned to a release, ordered by estimated effort and priority.
 
+## Completed in v0.10.0
+
+- **Shaders and materials as assets**: descriptor files for the shader programs (with default values for the parameters of their materials) and the materials (with their shader, parameters, textures, environment map, and the parameters that objects cannot override), drawn generically by the renderer, and created, edited, and saved at runtime in the Material Editor; reflective and refractive materials with skybox or dynamic environment maps.
+- **Materials per object**: the color and the opacity of an object are parameters of its material, and every parameter can be overridden for one object in the Material section of the Properties window, unless the material blocks it.
+- **Assets directory and ASSETS window**: the assets organized in folders on disk, browsed as icons or a list, created, imported, duplicated, renamed, moved by dragging (with the references between assets kept valid), and deleted, and dropped onto the scene (models, shapes, lights, skyboxes, and materials), replacing the Creation window.
+- **Layout and camera**: two side bars with splitters around a central scene viewport, and a mouse camera that orbits, pans, and dollies about the selection.
+- **Scene API for applications**: clip planes, position, direction, and field of view of the camera, nodes that cannot be selected, moved, or deleted, lights that follow their parent, the unit of a scene, the outline switch, and the points and nodes under the cursor.
+- **Shapes, skyboxes, and scenes**: spheres and cylinders beside cubes and planes, shapes and lights described by descriptor files, sample skyboxes made by the project, and an example scene and a workshop scene in the App.
+- **Documentation**: every diagram with its Mermaid source (UML set, pipelines, behaviour diagrams, CI), chronograms of the real progress, and new captures.
+
 ## Completed in v0.9.0
 
 - **Instanced rendering and frustum culling** (draw call bottleneck, Scenario A).
@@ -12,7 +22,6 @@ Based on the experience gained and the limitations identified, the following imp
 
 | Version | Content |
 | ------- | ------- |
-| **v0.10.0** | Asset and material workflow of the editor: shaders and materials as assets defined in files (with their shader, parameters, textures, and render state), assigned to objects and created, edited, and saved at runtime from the editor, replacing the hard-coded shader assignment, with reflective and refractive materials sampling the environment maps; an assets directory organized in folders on disk, with an Assets window that creates, imports, browses, and moves the assets (materials, models, skyboxes, shapes, lights, and textures) and drops models, shapes, lights, skyboxes, and materials onto the scene, with icons, replacing the Creation window; a layout with side panels around a central viewport; the material of an object edited in the Properties window, where every parameter of its shader can be overridden for that object unless its material blocks it, with its color and opacity as parameters of the material; built-in spheres and cylinders, sample skyboxes made by the project, and scenes in any unit of length. |
 | **v0.11.0** | Deferred shading (G-buffer and lighting pass) and shadow mapping (directional lights first), previews of the materials in the ASSETS window, then new performance measurements of the stress scenes, with their charts. |
 | **v0.12.0** | Normal mapping, Physically Based Rendering (PBR), Screen Space Ambient Occlusion (SSAO), and post-processing (tone mapping, gamma correction). |
 | **v0.13.0** | Order-independent transparency, compute shaders, and particles. |
