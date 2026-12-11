@@ -171,3 +171,24 @@ The diagrams of this section show the engine at work rather than its classes.
 <img src="diagrams/scene_graph/workshop_scene_graph.png" alt="workshop_scene_graph" title="Scene Graph of the Workshop Scene" style="height:700px; width:auto;" />
 </div>
 <p><i>Fig 13. Scene Graph of the Workshop Scene</i></p>
+
+**The windows of the App** (Fig. 14): the menu bar, the two side bars that `GUI::configure_gui_layout` lays out every frame (Scene Graph and Assets on the left, Properties and Debug on the right, each a share of its bar, with splitters between them), the scene viewport that the bars leave free, and the floating Material Editor.
+
+<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
+<img src="diagrams/gui/window_map.png" alt="window_map" title="Windows of the App" style="height:550px; width:auto;" />
+</div>
+<p><i>Fig 14. Windows of the App</i></p>
+
+**Selecting a node with a click** (Fig. 15): a click over the scene viewport queues a pick; the next frame renders the picking pass, in which every node that can be selected has the color of its identifier, and reads the pixel under the cursor. A gizmo selects its light, a second click on a model climbs to its parent, and selecting a node clears the selection of the ASSETS window.
+
+<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
+<img src="diagrams/sequence/click_to_select.png" alt="click_to_select" title="Selecting a Node With a Click" style="height:900px; width:auto;" />
+</div>
+<p><i>Fig 15. Selecting a Node With a Click</i></p>
+
+**Moving assets** (Fig. 16): items dragged onto a folder of the ASSETS window are moved at the start of the next frame, after `Asset_Registry::get_move_error` has found no reason to refuse; the registry never overwrites, rewrites the texture paths of the materials that the move affects, keeps the identifiers, and scans the directory again.
+
+<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
+<img src="diagrams/gui/asset_move.png" alt="asset_move" title="Moving Assets" style="height:1100px; width:auto;" />
+</div>
+<p><i>Fig 16. Moving Assets</i></p>

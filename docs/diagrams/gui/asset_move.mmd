@@ -1,0 +1,35 @@
+---
+config:
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+    clusterBkg: "#fafafa"
+    clusterBorder: "#8c8c8c"
+---
+%% Moving assets by dragging them onto a folder of the ASSETS window: the drop only asks, the move is done at the start of the next
+%% frame, and Asset_Registry::get_move_error tells why an item cannot move. The reasons box uses the bullet character U+2022. Checked against app/gui/Assets_Window.cpp and
+%% core/asset/Asset_Registry.cpp (get_move_error, move, update_references, retarget_ids, rescan).
+flowchart TB
+    Drag["Drag the selected items<br/>(the top-level ones)"] --> Over{"Over a folder<br/>or a part of the path bar?"}
+    Over -- "no" --> RefuseCursor["Refusal next to the cursor"]
+    Over -- "yes" --> Check{"Asset_Registry::get_move_error<br/>for each item"}
+    Check -- "an error" --> Refuse["Refused: the reason next to the cursor, and in the status when dropped"]
+    Check -- "none" --> Drop["Drop: the move is asked<br/>for the next frame"]
+    Drop --> Move["Asset_Registry::move<br/>(never overwrites)"]
+    Move --> Refs["Rewrite the relative texture paths of the materials that the move affects (what cannot be updated is a warning)"]
+    Refs --> Ids["Keep the identifiers<br/>(retarget the paths)"]
+    Ids --> Rescan["Scan the directory again"]
+    Rescan --> Select["The selection follows<br/>the moved items; status"]
+    Reasons["<b>Reasons of get_move_error</b><br/>• not an asset or a folder of the assets<br/>• part of a model in a folder that holds it<br/>• a cubemap skybox: its folder stays where it is<br/>• the destination is not a folder of the assets<br/>• a folder cannot be moved into itself<br/>• already in that folder<br/>• an item of that name is already there"]
+    Check -.- Reasons
+    classDef step fill:#fbe4ef,stroke:#c2557f,color:#333333
+    classDef core fill:#ece4f7,stroke:#8a6cc0,color:#333333
+    classDef note fill:#ffffff,stroke:#8c8c8c,color:#333333,text-align:left
+    classDef refuse fill:#f2f2f2,stroke:#8c8c8c,stroke-dasharray:6 4,color:#333333
+    class Drag,Over,Drop,Select step
+    class Check,Move,Refs,Ids,Rescan core
+    class RefuseCursor,Refuse refuse
+    class Reasons note
