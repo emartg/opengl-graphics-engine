@@ -29,8 +29,7 @@ config:
     numberSectionStyles: 2
 ---
 %% The merged work of v0.10.0, third part (from 9 December 2026), from the first-parent history of main; each bar is a group of
-%% related commits on their real merge dates. The last bar is the documentation of the release, in progress when this chart was
-%% drawn (shown as active); the release commit and its date are added after the tag.
+%% related commits on their real merge dates, up to the release commit and the release of v0.10.0 (11 December 2026).
 gantt
     title v0.10.0, part 3: objects, scenes, and documents (from 9 December 2026)
     dateFormat YYYY-MM-DD
@@ -43,4 +42,9 @@ gantt
     Sphere and cylinder, sample skyboxes                   :s1, 2026-12-10, 1d
     Example scene of basic shapes, workshop scene          :s2, 2026-12-10, 1d
     section Documentation
-    Diagrams, captures, and documents of the release       :active, d1, 2026-12-10, 2d
+    UML set in one style, performance charts removed       :d1, 2026-12-10, 1d
+    Pipelines, behaviour and CI diagrams, captures, texts  :d2, 2026-12-11, 1d
+    Chronograms of the real progress                       :d3, 2026-12-11, 1d
+    section Release
+    Release commit (version, changelog, status)            :r1, 2026-12-11, 1d
+    Release v0.10.0                                        :milestone, r2, 2026-12-11, 1d
