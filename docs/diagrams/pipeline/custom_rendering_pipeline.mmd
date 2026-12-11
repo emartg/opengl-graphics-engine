@@ -1,0 +1,73 @@
+---
+config:
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+    clusterBkg: "#fafafa"
+    clusterBorder: "#8c8c8c"
+---
+%% The frame of the engine, as Core::run calls it: Renderer::frame_start_config (phases 1 and 2, and the start of 3),
+%% Renderer::render_scene (the rest of 3, phase 4, and the composite of phase 5), Renderer::render_gui, and
+%% Renderer::frame_end_config. Checked against core/Core.cpp and core/renderer/Renderer.cpp.
+flowchart LR
+    subgraph P1["1. Input and frame setup"]
+        direction TB
+        Wait{"Idle, or the window<br/>is minimized?"} -- "yes" --> Block["Wait for events<br/>(glfwWaitEvents)"]
+        Wait -- "no" --> Poll["Poll input events"]
+        Block --> Poll
+        Poll --> Gui["Build the GUI<br/>(the GUI layer sets the<br/>scene viewport)"]
+        Gui --> Time["Update the<br/>delta time"]
+    end
+    subgraph P2["2. Before the scene"]
+        direction TB
+        Offscreen["Fit the offscreen pass<br/>to the scene viewport"] --> Lights["Upload the lights<br/>to the light buffer"]
+        Lights --> Hdr["Convert an HDR skybox<br/>to a cubemap (once)"]
+        Hdr --> Env["Capture the dynamic<br/>environment maps<br/>(6 renders per object)"]
+        Env --> Pick["Process a pending pick<br/>(picking pass)"]
+    end
+    subgraph P3["3. Scene setup"]
+        direction TB
+        Bind["Bind the offscreen<br/>framebuffer and clear it"] --> Matrices["Set the view and projection<br/>matrices in every shader"]
+        Matrices --> Collect["Collect the visible nodes<br/>of the scene graph"]
+        Collect --> Cull["Frustum culling"]
+        Cull --> Split["Split opaque and transparent;<br/>sort the transparent ones<br/>back to front"]
+    end
+    subgraph P4["4. Geometry passes"]
+        direction TB
+        Opaque["Opaque pass<br/>(instanced by geometry<br/>and material)"] --> Sky["Skybox pass"]
+        Sky --> Transparent["Transparent pass<br/>(blending, no depth writes)"]
+        Transparent --> Gizmos["Gizmo pass<br/>(wireframe, no culling)"]
+    end
+    subgraph P5["5. Presentation"]
+        direction TB
+        Outline["Outline mask of the<br/>selection (or the picking<br/>colors in debug mode)"] --> Composite["Composite the offscreen<br/>image into the scene viewport<br/>(clear the rest)"]
+        Composite --> RenderGui["Render the GUI<br/>(ImGui)"]
+        RenderGui --> Swap["Swap the<br/>window buffers"]
+        Swap -.-> Next(["Next frame:<br/>back to phase 1"])
+    end
+    P1 --> P2
+    P2 --> P3
+    P3 --> P4
+    P4 --> P5
+    subgraph Legend["Legend"]
+        direction TB
+        L1["Input and GUI"]
+        L2["Computations"]
+        L3["Framebuffers"]
+        L4["Uniforms and CPU work"]
+        L5["Render passes"]
+    end
+    classDef input fill:#efe6d8,stroke:#9c7f4f,color:#333333
+    classDef compute fill:#dcf0f0,stroke:#3d9a9a,color:#333333
+    classDef buffer fill:#fbe5d6,stroke:#d07a3a,color:#333333
+    classDef cpu fill:#fff2cc,stroke:#c9a227,color:#333333
+    classDef pass fill:#dbe9f6,stroke:#4a7ab0,color:#333333
+    class Wait,Block,Poll,Gui,Time,RenderGui,L1 input
+    class Lights,Hdr,Env,Pick,L2 compute
+    class Offscreen,Bind,Composite,Swap,L3 buffer
+    class Next input
+    class Matrices,Collect,Cull,Split,L4 cpu
+    class Opaque,Sky,Transparent,Gizmos,Outline,L5 pass

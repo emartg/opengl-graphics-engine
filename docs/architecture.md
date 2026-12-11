@@ -43,7 +43,7 @@ The following diagram (Fig. 1) shows the dependencies between the modules and th
 <p><i>Fig 2. OpenGL 4 rendering pipeline</i></p>
 <p></p>
 
-The engine follows a structured, custom, multi-pass pipeline every frame based on the OpenGL 4 rendering pipeline represented in the diagram above (Fig. 2). The 5-phase sequence is designed to ensure correctness (depth, blending, environment capture) and performance. The diagram below (Fig. 3) details how the custom rendering sequence is arranged.
+The engine follows a structured, custom, multi-pass pipeline every frame based on the OpenGL 4 rendering pipeline represented in the diagram above (Fig. 2). The 5-phase sequence is designed to ensure correctness (depth, blending, environment capture) and performance. The diagram below (Fig. 3) shows the phases from left to right, each with its steps in order, colored by kind of work as its legend says, as `Core::run` and the `Renderer` do them.
 
 <div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
 <img src="diagrams/pipeline/custom_rendering_pipeline.png" alt="custom_rendering_pipeline" title="Custom rendering pipeline" style="height:600px; width:auto;" />
@@ -53,38 +53,40 @@ The engine follows a structured, custom, multi-pass pipeline every frame based o
 
 Next, each phase is described step-by-step.
 
-### Phase 1: Input & Frame Setup
+### Phase 1: Input and Frame Setup
 
-- Waits for events using `glfwWaitEvents()` (blocks when idle) or `glfwWaitEventsTimeout(1/60)` (throttled active rendering).
-- Polls I/O events.
-- Builds the ImGui interface state.
-- Computes delta time.
+- `Core::run` waits for events with `glfwWaitEvents()` when nothing happens (a few frames after the last event), and while the window is minimized, when it renders nothing; with a frame limit (`--frames`) it never waits. While the user interacts, `GLFW_Renderer::wait_for_events()` wakes at about 60 Hz.
+- Polls the input events.
+- Builds the GUI of the frame; the GUI layer of an application sets the scene viewport (`Core::set_scene_viewport`) while it is drawn, so the frame uses the rectangle of the same frame.
+- Computes the delta time.
 
-### Phase 2: Pre-Render Computations
+### Phase 2: Before the Scene
 
-- Ensures the off-screen framebuffer (FBO), and the picking and outline passes, exist and match the size of the scene viewport: the whole window, or the rectangle that an application sets with `Core::set_scene_viewport` (for example, the area between the side bars of the App).
-- Converts HDR skybox images to cubemaps if needed.
-- Updates dynamic environment maps for reflective/refractive models (captures six faces per object, with the clip planes of the scene's camera, so that a reflection shows what the camera can see at the scale of the scene).
-- Processes any pending color-picking queries.
+- Fits the off-screen framebuffer (FBO), and the picking and outline passes, to the size of the scene viewport.
+- Uploads the lights of the scene to the light buffer (an SSBO that every lit shader reads in every pass of the frame).
+- Converts an HDR skybox image to a cubemap, once.
+- Captures the dynamic environment maps of the reflective and refractive objects (six renders of the scene per object, with the clip planes of the scene's camera).
+- Processes a pending color-picking query (a click on the scene).
 
-### Phase 3: Scene Setup & Uniforms
+### Phase 3: Scene Setup
 
-- Binds the off-screen FBO and clears color/depth/stencil buffers.
-- Injects view and projection matrices into shaders.
-- Injects light data (arrays of uniforms for point, spot, directional lights).
-- Traverses the scene graph, flattens it into a linear list, and splits objects into opaque and transparent lists. Transparent objects are sorted back-to-front.
+- Binds the off-screen FBO and clears its color, depth, and stencil buffers.
+- Sets the view and projection matrices, and the inverse rotation of the view, in every shader of the library.
+- Collects the visible nodes of the scene graph that have geometry, culls the ones outside the camera's view (frustum culling), and splits them into opaque and transparent lists; the transparent ones are sorted back to front.
 
-### Phase 4: Geometry Rendering Passes
+### Phase 4: Geometry Passes
 
-- **Opaque Pass** - Renders all opaque nodes (depth write enabled).
-- **Skybox Pass** - Renders the environment cubemap.
-- **Transparent Pass** - Renders translucent nodes (depth write disabled, depth test enabled, blending active).
-- **Gizmos Pass** - Renders light gizmos and directional light arrows (wireframe mode, culling disabled).
+- **Opaque pass** - Draws the opaque nodes, with instancing for the groups that share a geometry and a material (each instance carries its model matrix, color, and opacity), and one by one otherwise.
+- **Skybox pass** - Draws the skybox cubemap behind the opaque objects.
+- **Transparent pass** - Draws the transparent nodes back to front (blending on, depth test on, no depth writes).
+- **Gizmo pass** - Draws the gizmos of the lights and the direction lines of the directional lights (wireframe, no face culling).
 
 ### Phase 5: Presentation
 
-- Composites the off-screen FBO into the scene viewport of the default framebuffer, whose other parts are cleared (allows debug overlays and post-processing).
-- Swaps window buffers using `glfwSwapBuffers()`.
+- Renders the outline mask of the selected node (when the outline is enabled), or the picking colors in that debug mode.
+- Composites the off-screen image into the scene viewport of the default framebuffer, whose other parts are cleared, with the outline and the debug modes of the screen quad.
+- Renders the GUI (ImGui) over the frame.
+- Swaps the window buffers; the next frame starts at phase 1.
 
 ## Key Classes
 
