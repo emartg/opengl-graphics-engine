@@ -1,0 +1,67 @@
+---
+config:
+  theme: base
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  themeVariables:
+    fontFamily: "Segoe UI, Arial, sans-serif"
+    fontSize: 14px
+    sectionBkgColor: "#f2f2f2"
+    altSectionBkgColor: "#ffffff"
+    sectionBkgColor2: "#f2f2f2"
+    taskBkgColor: "#dbe9f6"
+    taskBorderColor: "#4a7ab0"
+    taskTextColor: "#333333"
+    taskTextOutsideColor: "#333333"
+    taskTextLightColor: "#333333"
+    activeTaskBkgColor: "#fff2cc"
+    activeTaskBorderColor: "#c9a227"
+    critBkgColor: "#fbe5d6"
+    critBorderColor: "#d07a3a"
+    gridColor: "#d0d0d0"
+    todayLineColor: "#ffffff"
+  gantt:
+    useWidth: 1600
+    barHeight: 22
+    barGap: 6
+    fontSize: 14
+    sectionFontSize: 14
+    leftPadding: 190
+    numberSectionStyles: 2
+---
+%% The merged work of the engine from 2 September 2026 to the release v0.9.0, from the first-parent history of main (git log
+%% --first-parent --date=short): each bar is a group of related commits merged within a few days, on their real merge dates; the
+%% only estimated bar is the architecture analysis, which git does not date. The commit "Trigger GitHub contributor reindex" is left out.
+gantt
+    title The engine up to v0.9.0 (2 September to 8 October 2026)
+    dateFormat YYYY-MM-DD
+    axisFormat %d %b
+    tickInterval 1week
+    todayMarker off
+    section Build
+    VS Code and Visual Studio workflow, ignore rules       :b1, 2026-09-02, 1d
+    Portable builds across IDEs and toolchains             :b2, 2026-09-19, 3d
+    Engine as a CMake subproject, Linux presets            :b3, 2026-09-28, 1d
+    Formatting with clang-format, Linux Assimp detection   :b4, 2026-09-30, 1d
+    vcpkg for MSVC, bundled dependencies removed           :b5, 2026-10-07, 1d
+    section Analysis
+    Architecture analysis of the engine (estimated)        :a1, 2026-09-25, 3d
+    section Core
+    Built-in shaders and resource lookup in the Core       :c1, 2026-09-28, 1d
+    GLFW and ImGui platform layer as a library             :c2, 2026-09-30, 1d
+    section Fixes
+    Point light input, Clang build and warnings            :f1, 2026-09-26, 1d
+    Geometry shader source, OpenGL 4.5 core                :f2, 2026-09-28, 1d
+    GPU buffers of meshes released, first frames           :f3, 2026-10-07, 1d
+    section CI and tests
+    Smoke test, CI workflow, consumer test                 :t1, 2026-10-06, 1d
+    MinGW job with the vcpkg binary cache                  :t2, 2026-10-06, 1d
+    GoogleTest unit tests, their names, seedable random    :t3, 2026-10-06, 2d
+    Release workflow, time limits of the jobs              :t4, 2026-10-07, 1d
+    section Performance
+    Bounding boxes and frustum culling                     :p1, 2026-10-07, 1d
+    Shared geometry, instancing, lights in a storage buffer :p2, 2026-10-07, 1d
+    section Documentation
+    Documentation fixes                                    :d1, 2026-09-30, 1d
+    Documentation for v0.9.0, changelog, workflow          :d2, 2026-10-07, 1d
+    section Release
+    Release v0.9.0                                         :milestone, crit, r1, 2026-10-08, 0d

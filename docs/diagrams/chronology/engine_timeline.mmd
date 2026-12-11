@@ -1,0 +1,49 @@
+---
+config:
+  theme: base
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  themeVariables:
+    fontFamily: "Segoe UI, Arial, sans-serif"
+    fontSize: 16px
+    cScale0: "#dbe9f6"
+    cScale1: "#e2f0d9"
+    cScale2: "#fff2cc"
+    cScale3: "#ece4f7"
+    cScale4: "#f2f2f2"
+    cScaleLabel0: "#333333"
+    cScaleLabel1: "#333333"
+    cScaleLabel2: "#333333"
+    cScaleLabel3: "#333333"
+    cScaleLabel4: "#333333"
+  timeline:
+    disableMulticolor: false
+---
+%% The releases and milestones of the engine since 2 September 2026, from the first-parent history of main and the tags, then the
+%% planned releases of docs/future_work.md (without dates). Kept by hand at every release; the gantt charts of this folder give the
+%% merged work by topic.
+timeline
+    title The engine since September 2026
+    section v0.9.0
+        September 2026 : Portable builds across IDEs and toolchains
+                       : Architecture analysis of the engine
+                       : The engine as a CMake subproject, the platform layer as a library
+        October 2026 (to the 8th) : CI with smoke, consumer, and unit tests
+                                  : Frustum culling, instancing, lights in a storage buffer
+                                  : Release v0.9.0 (8 October)
+    section v0.10.0, the GUI release
+        October 2026 : Shaders and materials as assets, the Material Editor
+                     : Asset registry, assets directory, the Assets window
+                     : Scope widened to the asset workflow (11 October)
+        November 2026 : Diagram tool, UML set, console message tags
+                      : Camera and scene API, side bars and a central viewport
+                      : Drops onto the scene, shapes and lights as assets
+                      : Scope set to the GUI release (11 November)
+        December 2026 : Material section, overrides of every parameter
+                      : Spheres and cylinders, sample skyboxes, two scenes
+                      : Diagrams, captures, and documents of the release
+    section Planned
+        v0.11.0 : Deferred shading, directional shadows, material previews
+        Later : v0.12.0, normal mapping, PBR, SSAO, post-processing
+              : v0.13.0, order-independent transparency, compute shaders, particles
+              : v0.14.0, editor improvements
+              : v1.0.0, stable interfaces

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Chronograms of the real progress of the engine since September 2026 (`docs/diagrams/chronology/`): a timeline of the releases and milestones, shown in `docs/future_work.md`, and gantt charts of the merged work by topic on its real dates (up to v0.9.0, and v0.10.0 in three parts).
 - A diagram of the CI, Diagrams, and Release workflows (`docs/diagrams/ci/ci_and_release`) in a new Continuous Integration section of `docs/development_workflow.md`, whose release list now starts by updating the diagrams and charts that the release makes obsolete.
 - Three diagrams of the App at work in the How It Works section of `docs/architecture.md`: the map of its windows (`docs/diagrams/gui/window_map`), a sequence diagram of selecting a node with a click (`docs/diagrams/sequence/click_to_select`), and a flowchart of moving assets in the ASSETS window with the reasons for a refusal (`docs/diagrams/gui/asset_move`).
 - Two diagrams of the engine at work in a new section, How It Works, of `docs/architecture.md`: a sequence diagram of the startup, one frame, and the shutdown of an application (`docs/diagrams/sequence/startup_and_frame`), and the scene graph of the App's workshop scene as an example of groups, lights with their gizmos, and protected and helper nodes (`docs/diagrams/scene_graph/workshop_scene_graph`).
@@ -136,6 +137,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- The estimated development chronogram (`docs/diagrams/gantt/estimated_dev_chronogram.png`), a fictional schedule written before the work, replaced by the chronograms of the real progress.
 - The three performance charts of `docs/limitations.md` (`docs/diagrams/performance/`), which showed the measurements of v0.8.0, before frustum culling and instancing, and no longer described the engine. The performance is measured again, with new charts, in v0.11.0; the figures of the table of performance limitations say which version they were measured on.
 - `Node::get_albedo()` and `set_albedo()`, the color argument of the constructors of `Node`, `Model`, `Shape_Model`, and `Assimp_Model`, `Assimp_Model::DEFAULT_ALBEDO`, `Light::sync_gizmo_color_from_light()` (a gizmo is drawn in the color of its light), and the shader uniform `u_object_albedo` (see the upgrade note under Changed).
 - The CREATION window of the App, with its popups: shapes and lights are dragged from the ASSETS window onto the scene (their values are changed in the Properties window, or in their descriptor files), models, skyboxes, and textures are imported with the **New / Import** menu of the ASSETS window (which copies them into the assets) and then dragged onto the scene, and the Material Editor is opened from the View menu, from a material of the ASSETS window, or from the material of the selected object. The right side bar holds the Properties and Debug windows.
