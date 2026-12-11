@@ -1,0 +1,49 @@
+---
+config:
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+    clusterBkg: "#fafafa"
+    clusterBorder: "#8c8c8c"
+---
+%% The stages of the OpenGL 4 rendering pipeline (the OpenGL 4.5 core specification), as background for the engine's own frame
+%% (custom_rendering_pipeline). The engine's shaders use the vertex and fragment stages, and a geometry stage where a shader
+%% descriptor names one; none uses tessellation.
+flowchart TB
+    subgraph Geometry["Vertex and primitive processing"]
+        direction LR
+        Input["Vertex data<br/>from the CPU"] --> VS["Vertex shader"]
+        VS --> TCS["Tessellation<br/>control shader"]
+        TCS --> TPG["Tessellation<br/>primitive generator"]
+        TPG --> TES["Tessellation<br/>evaluation shader"]
+        TES --> GS["Geometry shader"]
+    end
+    subgraph Fragments["Rasterization and fragment processing"]
+        direction LR
+        Post["Vertex post-processing<br/>(clipping, perspective<br/>divide, viewport)"] --> Raster["Primitive assembly<br/>and rasterization"]
+        Raster --> FS["Fragment shader"]
+        FS --> Ops["Per-sample operations<br/>(depth and stencil tests,<br/>blending)"]
+        Ops --> FB[("Framebuffer")]
+        FB --> Screen["Shown on the screen,<br/>or read as a texture"]
+    end
+    Geometry --> Fragments
+    subgraph Legend["Legend"]
+        direction LR
+        L1["Programmable"]
+        L2["Fixed function"]
+        L3["Optional,<br/>programmable"]
+        L4["Optional,<br/>fixed function"]
+    end
+    classDef prog fill:#e2f0d9,stroke:#5e9c3a,color:#333333
+    classDef fixed fill:#dbe9f6,stroke:#4a7ab0,color:#333333
+    classDef optprog fill:#fbe5d6,stroke:#d07a3a,color:#333333,stroke-dasharray:6 4
+    classDef optfixed fill:#fff2cc,stroke:#c9a227,color:#333333,stroke-dasharray:6 4
+    classDef io fill:#f2f2f2,stroke:#8c8c8c,color:#333333
+    class VS,FS,L1 prog
+    class Post,Raster,Ops,L2 fixed
+    class TCS,TES,GS,L3 optprog
+    class TPG,L4 optfixed
+    class Input,FB,Screen io
