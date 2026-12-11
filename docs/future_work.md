@@ -19,6 +19,13 @@ Based on the experience gained and the limitations identified, the following imp
 | **v0.14.0** | Editor improvements: multi-selection, viewport gizmos, and multi-camera support. |
 | **v1.0.0** | Stable interfaces, once the Engine has been used by a real consumer project. |
 
+The timeline below shows the releases and milestones so far and the planned releases. The merged work, by topic and on its real dates, is in the gantt charts of the [diagrams folder](diagrams/README.md): [up to v0.9.0](diagrams/chronology/engine_gantt_to_v0_9_0.png), and v0.10.0 [part 1](diagrams/chronology/engine_gantt_v0_10_0_part_1.png), [part 2](diagrams/chronology/engine_gantt_v0_10_0_part_2.png), and [part 3](diagrams/chronology/engine_gantt_v0_10_0_part_3.png).
+
+<div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
+<img src="diagrams/chronology/engine_timeline.png" alt="engine_timeline" title="The engine since September 2026" style="width:100%; height:auto;" />
+</div>
+<p><i>The engine since September 2026</i></p>
+
 ## Short-Term (1 - 3 Months)
 
 1. **Optimise Cubemap Updates**  

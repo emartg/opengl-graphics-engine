@@ -1,0 +1,46 @@
+---
+config:
+  theme: base
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  themeVariables:
+    fontFamily: "Segoe UI, Arial, sans-serif"
+    fontSize: 14px
+    sectionBkgColor: "#f2f2f2"
+    altSectionBkgColor: "#ffffff"
+    sectionBkgColor2: "#f2f2f2"
+    taskBkgColor: "#dbe9f6"
+    taskBorderColor: "#4a7ab0"
+    taskTextColor: "#333333"
+    taskTextOutsideColor: "#333333"
+    taskTextLightColor: "#333333"
+    activeTaskBkgColor: "#fff2cc"
+    activeTaskBorderColor: "#c9a227"
+    critBkgColor: "#fbe5d6"
+    critBorderColor: "#d07a3a"
+    gridColor: "#d0d0d0"
+    todayLineColor: "#ffffff"
+  gantt:
+    useWidth: 1600
+    barHeight: 22
+    barGap: 6
+    fontSize: 14
+    sectionFontSize: 14
+    leftPadding: 190
+    numberSectionStyles: 2
+---
+%% The merged work of v0.10.0, third part (from 9 December 2026), from the first-parent history of main; each bar is a group of
+%% related commits on their real merge dates. The last bar is the documentation of the release, in progress when this chart was
+%% drawn (shown as active); the release commit and its date are added after the tag.
+gantt
+    title v0.10.0, part 3: objects, scenes, and documents (from 9 December 2026)
+    dateFormat YYYY-MM-DD
+    axisFormat %d %b
+    tickInterval 1day
+    todayMarker off
+    section Materials
+    Every parameter per object, marks, logs, labels        :m1, 2026-12-09, 1d
+    section Scenes and assets
+    Sphere and cylinder, sample skyboxes                   :s1, 2026-12-10, 1d
+    Example scene of basic shapes, workshop scene          :s2, 2026-12-10, 1d
+    section Documentation
+    Diagrams, captures, and documents of the release       :active, d1, 2026-12-10, 2d

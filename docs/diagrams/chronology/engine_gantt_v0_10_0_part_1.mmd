@@ -1,0 +1,62 @@
+---
+config:
+  theme: base
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  themeVariables:
+    fontFamily: "Segoe UI, Arial, sans-serif"
+    fontSize: 14px
+    sectionBkgColor: "#f2f2f2"
+    altSectionBkgColor: "#ffffff"
+    sectionBkgColor2: "#f2f2f2"
+    taskBkgColor: "#dbe9f6"
+    taskBorderColor: "#4a7ab0"
+    taskTextColor: "#333333"
+    taskTextOutsideColor: "#333333"
+    taskTextLightColor: "#333333"
+    activeTaskBkgColor: "#fff2cc"
+    activeTaskBorderColor: "#c9a227"
+    critBkgColor: "#fbe5d6"
+    critBorderColor: "#d07a3a"
+    gridColor: "#d0d0d0"
+    todayLineColor: "#ffffff"
+  gantt:
+    useWidth: 1600
+    barHeight: 22
+    barGap: 6
+    fontSize: 14
+    sectionFontSize: 14
+    leftPadding: 190
+    numberSectionStyles: 2
+---
+%% The merged work of v0.10.0, first part (8 to 26 October 2026, before the gap with no merge until 5 November), from the
+%% first-parent history of main; each bar is a group of related commits on their real merge dates.
+gantt
+    title v0.10.0, part 1: materials and assets (8 to 26 October 2026)
+    dateFormat YYYY-MM-DD
+    axisFormat %d %b
+    tickInterval 1week
+    todayMarker off
+    section Materials
+    Render passes per attachment, shared lighting include  :m1, 2026-10-08, 1d
+    Shaders and materials as assets, unified lit shaders   :m2, 2026-10-08, 1d
+    Reflective and refractive materials                    :m3, 2026-10-08, 1d
+    Material Editor                                        :m4, 2026-10-09, 1d
+    section App
+    Scenes chosen on the command line                      :s1, 2026-10-08, 1d
+    section Assets
+    Asset registry, assets directory, models moved         :a1, 2026-10-12, 1d
+    Skyboxes moved, file operations of the registry        :a2, 2026-10-14, 1d
+    References kept valid, the Assets window               :a3, 2026-10-15, 1d
+    Moving by dragging, menu bar                           :a4, 2026-10-20, 2d
+    section Core API
+    Read access to the indices of Mesh_Geometry            :c1, 2026-10-15, 1d
+    section Fixes
+    Crash when the window is minimized                     :f1, 2026-10-09, 1d
+    Keys without an action no longer logged as errors      :f2, 2026-10-12, 1d
+    section Build and CI
+    Ignore rules, sources file                             :b1, 2026-10-11, 1d
+    Runtime dependencies staged once                       :b2, 2026-10-17, 1d
+    C++23 and CMake 3.26                                   :b3, 2026-10-24, 1d
+    PATH and compiler out of the vcpkg hashes              :b4, 2026-10-26, 1d
+    section Scope
+    Scope widened to the asset workflow                    :milestone, crit, s2, 2026-10-11, 0d
