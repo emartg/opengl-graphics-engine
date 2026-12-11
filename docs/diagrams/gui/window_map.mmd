@@ -1,0 +1,27 @@
+---
+config:
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+---
+%% The windows of the App (app/gui/Gui.cpp, configure_gui_layout and draw_main_menu_bar): a menu bar, two side bars laid out every
+%% frame (each window a share of its bar's height, with splitters in the gaps), the scene viewport between them, and the floating
+%% Material Editor. Each window has a show flag and an item in the View menu.
+block-beta
+    columns 5
+    Menu["<b>Menu bar</b><br/>View menu: each window, Material Editor, Show All Windows, Reset Layout"]:5
+    Graph["<b>SCENE GRAPH</b><br/>the nodes as a tree; select,<br/>drag to another parent;<br/>takes dropped materials"] Split1["splitter"] Scene["<b>Scene viewport</b><br/>(the area that the bars leave free)<br/>click: select a node<br/>right drag: orbit, middle drag: pan,<br/>wheel: dolly<br/>drop: models, shapes, lights,<br/>skyboxes, materials"]:1 Split2["splitter"] Props["<b>PROPERTIES</b><br/>transform, Material section<br/>(assign, edit, overrides);<br/>or the selected assets, read only"]
+    Assets["<b>ASSETS</b><br/>the assets directory: grid or list,<br/>path bar, New / Import, Duplicate,<br/>rename, delete, drag and drop"] space Editor["<b>MATERIAL EDITOR</b> (floating)<br/>create, edit, save, reload materials"] space Debug["<b>DEBUG</b><br/>FPS and frame time, shader reload,<br/>outline settings, culling and<br/>instancing switches, screen debug<br/>modes, reset camera or layout,<br/>clear skybox"]
+    classDef bar fill:#fbe4ef,stroke:#c2557f,color:#333333
+    classDef scene fill:#dbe9f6,stroke:#4a7ab0,color:#333333
+    classDef floating fill:#ffffff,stroke:#c2557f,stroke-dasharray:6 4,color:#333333
+    classDef menu fill:#efe6d8,stroke:#9c7f4f,color:#333333
+    classDef splitter fill:#f2f2f2,stroke:#8c8c8c,color:#333333
+    class Graph,Assets,Props,Debug bar
+    class Scene scene
+    class Editor floating
+    class Menu menu
+    class Split1,Split2 splitter

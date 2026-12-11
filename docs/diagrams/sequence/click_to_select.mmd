@@ -1,0 +1,48 @@
+---
+config:
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    actorBkg: "#dbe9f6"
+    actorBorder: "#4a7ab0"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
+    signalColor: "#44546a"
+---
+%% Selecting a node with a click on the scene: the click queues a pick, and the next frame renders the picking pass and reads the id
+%% under the cursor. Checked against platform/renderer/GLFW_Renderer.cpp (mouse_button_callback), core/managers/Selection_Manager.cpp
+%% (queue_pick, process_pending_pick), core/renderer/Renderer.cpp (composite_to_screen), and app/gui/Gui.cpp (the selection sync).
+sequenceDiagram
+    autonumber
+    actor User
+    participant GLFW as GLFW_Renderer
+    participant Sel as Selection_Manager
+    participant Pass as Picking pass (Render_Pass)
+    participant Rend as Renderer
+    participant GUI as GUI (App)
+    User->>GLFW: left click
+    alt the cursor is over a GUI window (WantCaptureMouse) or outside the scene viewport
+        GLFW-->>User: no pick
+    else over the scene viewport
+        GLFW->>Sel: queue_pick(x, y, viewport width, height)
+    end
+    Note over GLFW,Rend: next frame, in frame_start_config
+    Rend->>Sel: process_pending_pick(camera, node_manager)
+    Sel->>Pass: bind, clear to id 0
+    Sel->>Pass: draw every visible node that can be selected, each in the color of its id
+    Pass-->>Sel: the id of the pixel under the cursor
+    alt id 0 (empty space or the sky)
+        Sel->>Sel: clear_selection()
+    else a gizmo
+        Sel->>Sel: select its light
+    else a model clicked again within the time limit
+        Sel->>Sel: climb to the nearest parent that can be selected
+    else another model
+        Sel->>Sel: select it
+    end
+    Rend->>Sel: render_outline_mask() (in the composite)
+    Rend-->>User: the selection drawn with its outline
+    GUI->>GUI: a node is selected, so the ASSETS selection is cleared
+    Note over Sel,GUI: A node that cannot be selected is not drawn in the picking pass, so the click goes through it.
