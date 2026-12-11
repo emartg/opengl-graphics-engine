@@ -1,0 +1,57 @@
+---
+config:
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+    clusterBkg: "#fafafa"
+    clusterBorder: "#8c8c8c"
+---
+%% The workflows of .github/workflows: CI (ci.yml) and Diagrams (diagrams.yml) run on every pull request and every push to main, and
+%% the Release workflow (release.yml) runs when a release is published on GitHub. Checked against the three files.
+flowchart LR
+    Change(["Pull request,<br/>or push to main"])
+    Published(["Release published<br/>on GitHub"])
+    subgraph CI["CI (ci.yml)"]
+        direction TB
+        Format["<b>Format</b><br/>clang-format 23 check,<br/>console message tags"]
+        Linux["<b>Linux</b>, two jobs<br/>ninja-gcc-debug and<br/>ninja-clang-release:<br/>unit and smoke tests<br/>(Xvfb, Mesa)"]
+        MinCMake["<b>Minimum CMake</b><br/>CMake 3.26.4 on Linux:<br/>unit tests"]
+        Consumer["<b>Consumer test</b><br/>(Linux): a project that<br/>adds the engine with<br/>add_subdirectory"]
+        Windows["<b>Windows</b>, two jobs<br/>ninja-msvc-debug and<br/>mingw-gcc-vcpkg-release:<br/>unit tests and the consumer<br/>build (no smoke tests: no<br/>OpenGL 4.5 on the runners)"]
+    end
+    subgraph Diagrams["Diagrams (diagrams.yml)"]
+        Pairs["<b>Pairs</b><br/>each .png has its .mmd<br/>(diagrams.py check)"]
+    end
+    subgraph Release["Release (release.yml)"]
+        Package["<b>Windows package</b><br/>MSVC Release build,<br/>install and zip the App,<br/>attach the zip to the release"]
+    end
+    Cache[("vcpkg binary cache<br/>(keyed on the baseline,<br/>triplets, and tools)")]
+    Change --> CI
+    Change --> Diagrams
+    Published --> Release
+    Windows <-. "restore, save" .-> Cache
+    Package -. "restore" .-> Cache
+    Merge{"All green: Rebase<br/>and merge"}
+    CI --> Merge
+    Diagrams --> Merge
+    subgraph Legend["Legend"]
+        direction TB
+        L1["Trigger"]
+        L2["Checks"]
+        L3["Builds and tests"]
+        L4["Packaging"]
+    end
+    Merge ~~~ Legend
+    classDef trigger fill:#efe6d8,stroke:#9c7f4f,color:#333333
+    classDef check fill:#dcf0f0,stroke:#3d9a9a,color:#333333
+    classDef build fill:#dbe9f6,stroke:#4a7ab0,color:#333333
+    classDef package fill:#fbe5d6,stroke:#d07a3a,color:#333333
+    classDef data fill:#f2f2f2,stroke:#8c8c8c,color:#333333
+    class Change,Published,Merge,L1 trigger
+    class Format,Pairs,L2 check
+    class Linux,MinCMake,Consumer,Windows,L3 build
+    class Package,L4 package
+    class Cache data
