@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Renderer.cpp
  * Implements the Renderer interface, which is responsible for:
  * - Initializing OpenGL
