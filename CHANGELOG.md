@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The material of the Lit shader (its `Material` struct, the `u_material` uniform, and the functions that read its maps) moved from `resources/shaders/lit.frag.glsl` to `resources/shaders/include/lit_material.glsl`, which `lit.frag.glsl` includes, so that another fragment stage can read the material in the same way; what is drawn does not change. A unit test checks that every stage of the engine's shaders loads with the files that it includes.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added
