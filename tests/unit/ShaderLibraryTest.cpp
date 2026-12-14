@@ -2,7 +2,7 @@
  * ShaderLibraryTest.cpp
  * This file contains the unit tests of the Shader_Library class that do not require an OpenGL context:
  * the parsing of shader descriptors, the defaults that no parameter can use, the search of descriptor files, and
- * the validity of the descriptors of the engine's own shaders.
+ * the validity of the descriptors of the engine's own shaders and of the files of their stages.
  */
 
 #include <filesystem>
@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include "core/shader/Shader_Library.h"
+#include "core/shader/Shader_Preprocessor.h"
 
 namespace fs = std::filesystem;
 
@@ -253,5 +254,34 @@ TEST(ShaderLibraryTest, TheEngineShaderDescriptorsAreValidAndTheirFilesExist)
 		EXPECT_TRUE(fs::exists(descriptor->fragment_path)) << descriptor->fragment_path;
 		if (!descriptor->geometry_path.empty())
 			EXPECT_TRUE(fs::exists(descriptor->geometry_path)) << descriptor->geometry_path;
+	}
+}
+
+TEST(ShaderLibraryTest, TheEngineShaderStagesLoadWithTheirIncludes)
+{
+	const fs::path shaders_dir = fs::path{ ENGINE_UNIT_TESTS_RESOURCES_DIR } / "shaders";
+	const auto     files       = Shader_Library::find_descriptor_files(shaders_dir);
+	ASSERT_FALSE(files.empty());
+
+	for (const auto& file : files)
+	{
+		std::ifstream     stream{ file };
+		std::stringstream text;
+		text << stream.rdbuf();
+
+		std::string error;
+		const auto  descriptor = Shader_Library::parse_descriptor(text.str(), file.parent_path(), error);
+		ASSERT_TRUE(descriptor.has_value()) << file << ": " << error;
+
+		// every stage, with the files that it includes, loads as the shader library compiles it (a missing or
+		// malformed include would only fail when the program is compiled, which needs an OpenGL context)
+		std::vector<fs::path> stage_paths{ descriptor->vertex_path, descriptor->fragment_path };
+		if (!descriptor->geometry_path.empty())
+			stage_paths.push_back(descriptor->geometry_path);
+		for (const auto& stage_path : stage_paths)
+		{
+			const Shader_Source source = Shader_Preprocessor::load(stage_path);
+			EXPECT_TRUE(source.is_valid()) << stage_path << ": " << source.error;
+		}
 	}
 }
