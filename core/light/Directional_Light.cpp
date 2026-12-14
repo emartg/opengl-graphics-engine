@@ -112,7 +112,7 @@ void Directional_Light::create_gizmo()
 	// compute the initial rotation of the gizmo based on the light's direction
 	glm::vec3           forward      = glm::normalize(direction);
 	constexpr glm::vec3 mesh_forward = TF_PLANE_FORWARD;
-	glm::quat           mesh_to_z    = glm::angleAxis(glm::half_pi<float>() * -1.0f, glm::vec3(1.0f, 0.0f, 0.0f)); // -90° around X
+	glm::quat           mesh_to_z    = glm::angleAxis(glm::half_pi<float>() * -1.0f, glm::vec3(1.0f, 0.0f, 0.0f)); // -90 degrees around X
 	glm::quat           look_at      = glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f)); // look at the forward direction, with Y up
 	glm::quat           rotation     = look_at * mesh_to_z;
 
