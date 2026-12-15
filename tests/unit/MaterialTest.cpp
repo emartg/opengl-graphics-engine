@@ -96,6 +96,26 @@ TEST(MaterialTest, AShaderThatIsNotCompiledHasNoParameters)
 	const Shader shader{ "Test Shader", "test.vert.glsl", "test.frag.glsl" };
 
 	EXPECT_TRUE(Material::get_shader_parameters(shader).empty());
+	EXPECT_FALSE(Material::is_material_shader(shader));
+}
+
+TEST(MaterialTest, TellsAMaterialShaderByTheMembersOfItsMaterialStruct)
+{
+	// the active uniforms of a program, by name, with their OpenGL types (typed, since the function has an overload)
+	using Uniforms = std::map<std::string, unsigned int>;
+
+	// a parameter, a texture slot alone (its sampler and its flag), and a parameter of a type that is not a parameter's
+	// are all members of u_material, which a material sets
+	EXPECT_TRUE(Material::is_material_shader(Uniforms{ { "u_model", GL_FLOAT_MAT4 }, { "u_material.color", GL_FLOAT_VEC3 } }));
+	EXPECT_TRUE(
+		Material::is_material_shader(Uniforms{ { "u_material.albedo_map", GL_SAMPLER_2D }, { "u_material.has_albedo_map", GL_BOOL } }));
+	EXPECT_TRUE(Material::is_material_shader(Uniforms{ { "u_material.count", GL_INT } }));
+
+	// the uniforms of the renderer's internal shaders (here, those of the picking and the skybox shaders) are not
+	EXPECT_FALSE(Material::is_material_shader(Uniforms{ { "u_model", GL_FLOAT_MAT4 }, { "u_encoded_id", GL_INT } }));
+	EXPECT_FALSE(Material::is_material_shader(Uniforms{ { "u_skybox", GL_SAMPLER_CUBE }, { "u_view", GL_FLOAT_MAT4 } }));
+	EXPECT_FALSE(Material::is_material_shader(Uniforms{ { "u_materials", GL_FLOAT } })); // the prefix includes the dot
+	EXPECT_FALSE(Material::is_material_shader(Uniforms{}));
 }
 
 // Parameters and Textures
