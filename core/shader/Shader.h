@@ -3,6 +3,9 @@
  * This file defines the Shader class (a derived class of Node),
  * which is used to read, compile, and link shaders to a shader program.
  * It also provides methods to set uniform variables in the shader program.
+ * A shader can also have a G-buffer stage: a second fragment stage that writes the surface of each fragment into the
+ * G-buffer of deferred shading instead of lighting it, linked with the same vertex (and geometry) stage into a program
+ * of its own, which the shader owns as its G-buffer variant.
  */
 
 #pragma once
@@ -63,10 +66,11 @@ public:
 	// Does not draw anything by default, as a shader program has no visual representation
 	virtual void draw(const Shader& shader) const override {}
 
-	// Compiles the shader from its source files and links it to a shader program. It can be called again
-	// to reload the shader after its files change: the new program replaces the previous one only if
-	// compilation and linking succeed, so that a shader with errors keeps working with its previous program.
-	// Returns true if compilation and linking were successful, false otherwise
+	// Compiles the shader from its source files and links it to a shader program, and then its G-buffer variant (if it
+	// has one). It can be called again to reload the shader after its files change: each new program replaces the previous
+	// one only if compilation and linking succeed, so that a shader with errors keeps working with its previous programs.
+	// Returns true if every program of the shader was compiled and linked, false otherwise (get_last_compile_succeeded
+	// tells whether the shader's own program was)
 	bool compile();
 
 	// Activates the shader program
@@ -82,10 +86,22 @@ public:
 	// active uniforms of the program (those that its stages use), by name (e.g., "u_material.shininess"), with their
 	// OpenGL types (e.g., GL_FLOAT). They are read when the program is linked, and are empty before it is compiled
 	const std::map<std::string, GLenum>& get_uniforms() const { return uniforms; }
+	// G-buffer variant of the shader: a shader named "<name> (G-buffer stage)" with the same vertex and geometry stages, the
+	// G-buffer stage as its fragment stage, and the texture slots and parameter defaults of this shader, which compile()
+	// compiles with it. It is nullptr if the shader has no G-buffer stage. Materials set their values on it with
+	// Material::apply_to (its uniforms are its own, with locations of their own)
+	const Shader* get_gbuffer_variant() const { return gbuffer_variant.get(); }
+	// path to the G-buffer stage file (empty if the shader has none)
+	std::string get_gbuffer_fragment_shader_path() const { return gbuffer_variant ? gbuffer_variant->fragment_shader_path : ""; }
 
 	// Setters
-	void        set_texture_slots(const std::vector<std::string>& slots) { texture_slots = slots; }
-	void        set_parameter_defaults(const Material_Parameters& defaults) { parameter_defaults = defaults; }
+	// (the texture slots and the parameter defaults are also those of the G-buffer variant, if the shader has one)
+	void set_texture_slots(const std::vector<std::string>& slots);
+	void set_parameter_defaults(const Material_Parameters& defaults);
+	// Gives the shader a G-buffer stage, read from the given fragment shader file (see get_gbuffer_variant), or removes it
+	// with an empty path (releasing the program of its variant). The variant is compiled by the next compile()
+	void set_gbuffer_fragment_shader_path(const std::string& path);
+
 	std::string get_vertex_shader_path() const { return vertex_shader_path; }
 	std::string get_geometry_shader_path() const { return geometry_shader_path; }
 	std::string get_fragment_shader_path() const { return fragment_shader_path; }
@@ -118,8 +134,14 @@ private:
 	// locations of the uniforms that were set, by name (cleared when the program is replaced or released)
 	mutable Uniform_Location_Cache uniform_locations;
 
+	// G-buffer variant of the shader (nullptr if it has no G-buffer stage), see get_gbuffer_variant
+	std::unique_ptr<Shader> gbuffer_variant;
+
 	// Private Methods
 	// ---------------
+	// Compiles the stages of the shader's own program and links them, replacing the previous program only if both succeed
+	// (see compile). Returns true if compilation and linking were successful, false otherwise
+	bool compile_program();
 	// Returns the location of a uniform of the program, which OpenGL is asked for only the first time (-1 if the program has none
 	// with that name, which OpenGL ignores when the uniform is set)
 	GLint get_uniform_location(const std::string& name) const;

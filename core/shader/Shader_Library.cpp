@@ -59,9 +59,9 @@ Shader_Library::parse_descriptor(const std::string& text, const std::filesystem:
 		return true;
 	};
 
-	std::string name, vertex_file, geometry_file, fragment_file;
+	std::string name, vertex_file, geometry_file, fragment_file, gbuffer_fragment_file;
 	if (!read_string("name", true, name) || !read_string("vertex", true, vertex_file) || !read_string("geometry", false, geometry_file) ||
-		!read_string("fragment", true, fragment_file))
+		!read_string("fragment", true, fragment_file) || !read_string("gbuffer_fragment", false, gbuffer_fragment_file))
 		return std::nullopt;
 
 	// optional field: the names of the texture slots (an array of non-empty, unique strings)
@@ -125,12 +125,13 @@ Shader_Library::parse_descriptor(const std::string& text, const std::filesystem:
 
 	// resolve the stage files relative to the directory of the descriptor
 	Shader_Descriptor descriptor;
-	descriptor.name               = name;
-	descriptor.vertex_path        = base_dir / vertex_file;
-	descriptor.geometry_path      = geometry_file.empty() ? std::filesystem::path{} : base_dir / geometry_file;
-	descriptor.fragment_path      = base_dir / fragment_file;
-	descriptor.texture_slots      = std::move(texture_slots);
-	descriptor.parameter_defaults = std::move(parameter_defaults);
+	descriptor.name                  = name;
+	descriptor.vertex_path           = base_dir / vertex_file;
+	descriptor.geometry_path         = geometry_file.empty() ? std::filesystem::path{} : base_dir / geometry_file;
+	descriptor.fragment_path         = base_dir / fragment_file;
+	descriptor.gbuffer_fragment_path = gbuffer_fragment_file.empty() ? std::filesystem::path{} : base_dir / gbuffer_fragment_file;
+	descriptor.texture_slots         = std::move(texture_slots);
+	descriptor.parameter_defaults    = std::move(parameter_defaults);
 	return descriptor;
 }
 
@@ -178,6 +179,7 @@ bool Shader_Library::load_directory(const std::filesystem::path& dir)
 
 	bool        all_loaded   = true;
 	std::size_t loaded_count = 0; // number of shaders loaded from this directory
+	std::string gbuffer_names;    // names of the shaders loaded with a G-buffer program, separated by commas
 	for (const auto& file : files)
 	{
 		// read and parse the descriptor
@@ -211,24 +213,34 @@ bool Shader_Library::load_directory(const std::filesystem::path& dir)
 			descriptor->fragment_path.string());
 		shader->set_texture_slots(descriptor->texture_slots);
 		shader->set_parameter_defaults(descriptor->parameter_defaults);
-		if (!shader->compile())
+		shader->set_gbuffer_fragment_shader_path(descriptor->gbuffer_fragment_path.string());
+		const bool compiled = shader->compile();
+		if (!shader->get_last_compile_succeeded())
 		{
 			std::cerr << "[ERROR::SHADER_LIBRARY::load_directory] Failed to compile the shader '" << descriptor->name << "' ("
 					  << file.string() << ")" << std::endl;
 			all_loaded = false;
 			continue;
 		}
+		if (!compiled)
+		{ // the shader's own program works, so its materials can still be drawn without the G-buffer stage
+			std::cerr << "[ERROR::SHADER_LIBRARY::load_directory] Failed to compile the G-buffer stage of the shader '" << descriptor->name
+					  << "' (" << file.string() << "), so it has no G-buffer program" << std::endl;
+			all_loaded = false;
+		}
 		// a default that no parameter of the compiled program can use is most likely a mistake in the descriptor
 		const Material_Parameters shader_parameters = Material::get_shader_parameters(shader->get_uniforms(), shader->get_texture_slots());
 		for (const auto& message : find_unused_defaults(shader_parameters, descriptor->parameter_defaults))
 			std::cerr << "[WARNING::SHADER_LIBRARY::load_directory] " << descriptor->name << " (" << file.string() << "): " << message
 					  << std::endl;
+		if (compiled && shader->get_gbuffer_variant())
+			gbuffer_names += (gbuffer_names.empty() ? "" : ", ") + descriptor->name;
 		shaders.push_back(std::move(shader));
 		++loaded_count;
 	}
 
 	std::cout << "[INFO::SHADER_LIBRARY::load_directory] Loaded " << loaded_count << " of " << files.size() << " shaders from "
-			  << dir.string() << std::endl;
+			  << dir.string() << (gbuffer_names.empty() ? "" : " (with a G-buffer stage: " + gbuffer_names + ")") << std::endl;
 	return all_loaded;
 }
 

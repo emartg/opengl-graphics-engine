@@ -1,8 +1,8 @@
 /*
  * ShaderLibraryTest.cpp
  * This file contains the unit tests of the Shader_Library class that do not require an OpenGL context:
- * the parsing of shader descriptors, the defaults that no parameter can use, the search of descriptor files, and
- * the validity of the descriptors of the engine's own shaders and of the files of their stages.
+ * the parsing of shader descriptors (their G-buffer stage included), the defaults that no parameter can use, the search of
+ * descriptor files, and the validity of the descriptors of the engine's own shaders and of the files of their stages.
  */
 
 #include <filesystem>
@@ -33,7 +33,8 @@ TEST(ShaderLibraryTest, ParsesADescriptorAndResolvesItsFilesRelativeToTheBaseDir
 	EXPECT_EQ(descriptor->name, "Test Shader");
 	EXPECT_EQ(descriptor->vertex_path, fs::path("shaders") / "test.vert.glsl");
 	EXPECT_EQ(descriptor->fragment_path, fs::path("shaders") / "test.frag.glsl");
-	EXPECT_TRUE(descriptor->geometry_path.empty()); // the geometry stage is optional
+	EXPECT_TRUE(descriptor->geometry_path.empty());         // the geometry stage is optional
+	EXPECT_TRUE(descriptor->gbuffer_fragment_path.empty()); // and so is the G-buffer stage
 	EXPECT_TRUE(descriptor->parameter_defaults.empty());
 }
 
@@ -47,6 +48,31 @@ TEST(ShaderLibraryTest, ParsesTheOptionalGeometryStage)
 
 	ASSERT_TRUE(descriptor.has_value()) << error;
 	EXPECT_EQ(descriptor->geometry_path, fs::path("dir") / "a.geom");
+}
+
+TEST(ShaderLibraryTest, ParsesTheOptionalGBufferStage)
+{
+	std::string error;
+	const auto  descriptor = Shader_Library::parse_descriptor(
+		R"({ "name": "Test", "vertex": "a.vert", "fragment": "a.frag", "gbuffer_fragment": "a_gbuffer.frag" })",
+		fs::path{ "dir" },
+		error);
+
+	ASSERT_TRUE(descriptor.has_value()) << error;
+	EXPECT_EQ(descriptor->gbuffer_fragment_path, fs::path("dir") / "a_gbuffer.frag");
+	EXPECT_EQ(descriptor->fragment_path, fs::path("dir") / "a.frag"); // the forward stage is still the fragment stage
+}
+
+TEST(ShaderLibraryTest, RejectsAGBufferStageThatIsNotANonEmptyString)
+{
+	for (const char* stage : { "3", R"("")", "true", R"(["a_gbuffer.frag"])", "null" })
+	{
+		std::string       error;
+		const std::string text =
+			std::string(R"({ "name": "T", "vertex": "a.vert", "fragment": "a.frag", "gbuffer_fragment": )") + stage + " }";
+		EXPECT_FALSE(Shader_Library::parse_descriptor(text, fs::path{}, error).has_value()) << stage;
+		EXPECT_NE(error.find("gbuffer_fragment"), std::string::npos) << error;
+	}
 }
 
 TEST(ShaderLibraryTest, ParsesTheOptionalTextureSlotsInOrder)
@@ -254,6 +280,29 @@ TEST(ShaderLibraryTest, TheEngineShaderDescriptorsAreValidAndTheirFilesExist)
 		EXPECT_TRUE(fs::exists(descriptor->fragment_path)) << descriptor->fragment_path;
 		if (!descriptor->geometry_path.empty())
 			EXPECT_TRUE(fs::exists(descriptor->geometry_path)) << descriptor->geometry_path;
+		if (!descriptor->gbuffer_fragment_path.empty())
+			EXPECT_TRUE(fs::exists(descriptor->gbuffer_fragment_path)) << descriptor->gbuffer_fragment_path;
+	}
+}
+
+TEST(ShaderLibraryTest, OnlyTheEngineLitShaderHasAGBufferStage)
+{
+	// the materials of a shader with a G-buffer stage can be drawn through the G-buffer, so the shaders that cannot
+	// (the reflective and refractive ones, which sample an environment map without lighting) must not declare one
+	for (const auto& file : Shader_Library::find_descriptor_files(fs::path{ ENGINE_UNIT_TESTS_RESOURCES_DIR } / "shaders"))
+	{
+		std::ifstream     stream{ file };
+		std::stringstream text;
+		text << stream.rdbuf();
+
+		std::string error;
+		const auto  descriptor = Shader_Library::parse_descriptor(text.str(), file.parent_path(), error);
+		ASSERT_TRUE(descriptor.has_value()) << file << ": " << error;
+
+		if (file.filename() == "lit.shader.json")
+			EXPECT_EQ(descriptor->gbuffer_fragment_path.filename(), "lit_gbuffer.frag.glsl");
+		else
+			EXPECT_TRUE(descriptor->gbuffer_fragment_path.empty()) << file;
 	}
 }
 
@@ -278,6 +327,8 @@ TEST(ShaderLibraryTest, TheEngineShaderStagesLoadWithTheirIncludes)
 		std::vector<fs::path> stage_paths{ descriptor->vertex_path, descriptor->fragment_path };
 		if (!descriptor->geometry_path.empty())
 			stage_paths.push_back(descriptor->geometry_path);
+		if (!descriptor->gbuffer_fragment_path.empty())
+			stage_paths.push_back(descriptor->gbuffer_fragment_path);
 		for (const auto& stage_path : stage_paths)
 		{
 			const Shader_Source source = Shader_Preprocessor::load(stage_path);

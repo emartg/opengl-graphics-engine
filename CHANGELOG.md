@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Shaders can have a G-buffer stage, the first step of deferred shading: the optional `gbuffer_fragment` field of a `<name>.shader.json` file names a second fragment stage, which writes the surface of each fragment (its position, normal, albedo, specular color, and shininess, in view space) into the attachments of a G-buffer instead of lighting it. The library links it with the shader's vertex (and geometry) stage into a second program, the G-buffer variant of the shader, compiled and reloaded with it and released with it; a G-buffer stage that fails to compile is an error: the shader is still added to the library without it, but the loading of its directory fails (so the engine does not start with a broken shader of its own), and a reload that fails keeps the previous programs. The Lit shader has one (`lit_gbuffer.frag.glsl`, with the outputs in `resources/shaders/include/gbuffer.glsl`); the reflective and refractive shaders have none. Nothing draws with the variants yet, so the frame does not change. The SHADERS list of the Debug window of the App shows the result of each G-buffer stage under its shader, the summary line of the loaded shaders names those that have one, and the compile errors name the shader (or its G-buffer stage). For applications: `Shader::get_gbuffer_variant()`, `set_gbuffer_fragment_shader_path()`, and `get_gbuffer_fragment_shader_path()`, `Shader_Descriptor::gbuffer_fragment_path`, and `Material::apply_to()`, which sets the values of a material on another program than its shader's (such as the G-buffer variant).
+
 ### Changed
 
-- The material of the Lit shader (its `Material` struct, the `u_material` uniform, and the functions that read its maps) moved from `resources/shaders/lit.frag.glsl` to `resources/shaders/include/lit_material.glsl`, which `lit.frag.glsl` includes, so that another fragment stage can read the material in the same way; what is drawn does not change. A unit test checks that every stage of the engine's shaders loads with the files that it includes.
+- The material of the Lit shader (its `Material` struct, the `u_material` uniform, and the functions that read its maps) moved from `resources/shaders/lit.frag.glsl` to `resources/shaders/include/lit_material.glsl`, which `lit.frag.glsl` includes, so that another fragment stage can read the material in the same way; what is drawn does not change. The include also builds the surface of a fragment (`get_surface`) and tells the fragments cut out of a texture (`is_cut_out`), so that the forward stage and the G-buffer stage draw the same surface. A unit test checks that every stage of the engine's shaders loads with the files that it includes.
 
 ## [0.10.0] - 2026-12-11
 

@@ -17,7 +17,11 @@
  * A shader can also give default values to its material parameters (optional):
  * "parameter_defaults": { "tint": [ 1.0, 1.0, 1.0 ], "strength": 0.5 }. A material that does not set a parameter is
  * drawn with its default, or with zero without one. Each name is a member of the shader's u_material struct, and each
- * value is a number, a boolean, or an array of 2, 3, or 4 numbers, of the type of that member
+ * value is a number, a boolean, or an array of 2, 3, or 4 numbers, of the type of that member.
+ * A shader whose materials can be drawn with deferred shading gives its G-buffer stage (optional):
+ * "gbuffer_fragment": "lit_gbuffer.frag.glsl", a fragment stage that writes the surface of each fragment into the
+ * G-buffer instead of lighting it, linked with the shader's vertex (and geometry) stage into its G-buffer variant (see
+ * Shader::get_gbuffer_variant)
  */
 
 #pragma once
@@ -39,8 +43,9 @@ struct Shader_Descriptor
 	std::filesystem::path    vertex_path;
 	std::filesystem::path    geometry_path; // empty if the program has no geometry stage
 	std::filesystem::path    fragment_path;
-	std::vector<std::string> texture_slots;      // names of the texture slots of the shader's materials (if any)
-	Material_Parameters      parameter_defaults; // values of the parameters that a material does not set (if any)
+	std::filesystem::path    gbuffer_fragment_path; // empty if the shader has no G-buffer stage
+	std::vector<std::string> texture_slots;         // names of the texture slots of the shader's materials (if any)
+	Material_Parameters      parameter_defaults;    // values of the parameters that a material does not set (if any)
 };
 
 class Shader_Library
@@ -68,8 +73,8 @@ public:
 	// Parses the text of a shader descriptor (JSON), resolving the stage files relative to the given base
 	// directory (the directory of the descriptor). Returns the descriptor, or an empty optional (and an error
 	// message) if the text is not valid JSON, lacks a required field ("name", "vertex", and "fragment"), or has
-	// a field of an invalid type (the names of "parameter_defaults" are GLSL identifiers, other than the ones of the
-	// texture slots and their has_<slot> booleans)
+	// a field of an invalid type (the optional "geometry" and "gbuffer_fragment" are non-empty strings; the names of
+	// "parameter_defaults" are GLSL identifiers, other than the ones of the texture slots and their has_<slot> booleans)
 	static std::optional<Shader_Descriptor>
 	parse_descriptor(const std::string& text, const std::filesystem::path& base_dir, std::string& error);
 
@@ -86,14 +91,16 @@ public:
 	// --------------
 	// Loads and compiles the shaders of every descriptor file of a directory (it can be called for several
 	// directories, e.g., the engine's shaders and an application's own). Shader names must be unique: a descriptor
-	// with the name of a shader of the library is ignored. Returns true if every shader was loaded and compiled,
-	// false otherwise (the errors are printed, and the shaders that failed are not added)
+	// with the name of a shader of the library is ignored. Returns true if every shader was loaded and compiled with its
+	// G-buffer stage, false otherwise (the errors are printed, and the shaders whose own program failed are not added; a
+	// shader whose G-buffer stage alone failed is added without a G-buffer program, and the result is still false)
 	bool load_directory(const std::filesystem::path& dir);
 
-	// Recompiles a shader from its files (see Shader::compile, which keeps the previous program if it fails).
-	// Returns true if the shader exists and was recompiled successfully, false otherwise
+	// Recompiles a shader from its files (see Shader::compile, which keeps the previous programs if it fails).
+	// Returns true if the shader exists and was recompiled successfully with its G-buffer stage, false otherwise
 	bool reload(const std::string& name);
-	// Recompiles every shader from its files, and returns the number of shaders that failed
+	// Recompiles every shader from its files, and returns the number of shaders that failed (in their own program or in
+	// their G-buffer stage)
 	std::size_t reload_all();
 
 	// Releases the programs of every shader and empties the library

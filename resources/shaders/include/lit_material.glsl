@@ -1,8 +1,12 @@
 // lit_material.glsl
-// Material of the Lit shader, which its fragment stage includes with #include "include/lit_material.glsl"
-// (resolved by the engine's shader preprocessor): the parameters and the textures that the material sets, and
-// the functions that read its maps, kept in one file so that every fragment stage that draws with the material
-// reads the surface in the same way
+// Material of the Lit shader, which its fragment stages (lit.frag.glsl, which lights the fragments, and
+// lit_gbuffer.frag.glsl, which writes them into the G-buffer) include with #include "include/lit_material.glsl"
+// (resolved by the engine's shader preprocessor): the parameters and the textures that the material sets, the
+// functions that read its maps, and the surface of a fragment, kept in one file so that both stages draw the same
+// surface
+
+// properties of the surface at a fragment (Surface), and the lights of the scene
+#include "lighting.glsl"
 
 // struct to hold the material parameters and textures (set by the material, see the material descriptor files):
 // each texture slot of the shader descriptor (albedo, metallic, and opacity maps) has a sampler and a flag that
@@ -72,4 +76,25 @@ float get_opacity_component(float base_opacity, vec2 tex_coords)
 	}
 
 	return opacity;
+}
+
+// Returns true if a fragment with the given opacity is cut out of a texture with transparency (e.g., the transparent
+// parts of a leaf), so that it is discarded instead of blended (the base opacity alone never cuts a fragment out)
+bool is_cut_out(float opacity)
+{
+	return (u_material.has_opacity_map || u_material.has_albedo_map) && opacity < 0.1;
+}
+
+// Returns the surface of a fragment drawn with the material, given its position and normal in view space, its texture
+// coordinates, and the color of the object: the albedo map tinted by the color, and the specular color of the metallic
+// map (white, i.e., completely shiny, without one)
+Surface get_surface(vec3 position, vec3 normal, vec2 tex_coords, vec3 color)
+{
+	Surface surface;
+	surface.position	= position;
+	surface.normal		= normalize(normal);
+	surface.albedo		= color * get_albedo_component(tex_coords);
+	surface.specular	= get_metallic_component(tex_coords);
+	surface.shininess	= u_material.shininess;
+	return surface;
 }

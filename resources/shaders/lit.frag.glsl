@@ -4,7 +4,8 @@ out vec4 FragColor;
 // lights of the scene and lighting functions (Light_Data, Surface, compute_lighting, etc.)
 #include "include/lighting.glsl"
 
-// material parameters and textures (u_material) and the functions that read its maps (get_albedo_component, etc.)
+// material parameters and textures (u_material), the functions that read its maps, and the surface of a fragment
+// (get_surface), shared with the G-buffer stage (lit_gbuffer.frag.glsl) so that both draw the same surface
 #include "include/lit_material.glsl"
 
 // fragment position, normal and texture coordinates in view space passed from the vertex shader
@@ -27,12 +28,7 @@ void main()
 
 	// surface properties of the fragment: the albedo map tinted by the color, and the specular color of the metallic
 	// map (white, i.e., completely shiny, without one)
-	Surface surface;
-	surface.position	= v_frag_pos;
-	surface.normal		= normalize(v_normal);
-	surface.albedo		= object_color.rgb * get_albedo_component(v_tex_coords);
-	surface.specular	= get_metallic_component(v_tex_coords);
-	surface.shininess	= u_material.shininess;
+	Surface surface = get_surface(v_frag_pos, v_normal, v_tex_coords, object_color.rgb);
 
 	// lighting result of all the lights of the scene
 	vec3 result = compute_lighting(surface, u_view);
@@ -42,7 +38,7 @@ void main()
 
 	// discard the nearly transparent fragments of the textures with transparency (e.g., the cut-out parts of a
 	// leaf), to improve performance and avoid blending issues (the base opacity alone always blends)
-	if ((u_material.has_opacity_map || u_material.has_albedo_map) && opacity < 0.1) discard;
+	if (is_cut_out(opacity)) discard;
 
 	// set the fragment color with the computed lighting result and the final opacity
 	FragColor = vec4(result, opacity);
