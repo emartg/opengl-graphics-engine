@@ -2,7 +2,8 @@
  * Shader.cpp
  * This file implements the Shader class (a derived class of Node),
  * which is used to read, compile, and link shaders to a shader program.
- * It also provides methods to set uniform variables in the shader program.
+ * It also provides methods to set uniform variables in the shader program,
+ * and compiles the G-buffer variant of a shader that has a G-buffer stage.
  */
 
 #include "Shader.h"
@@ -49,6 +50,109 @@ Shader::Shader(
 // --------------
 bool Shader::compile()
 {
+	const bool program_compiled = compile_program();
+	// the G-buffer stage is linked into a program of its own (see get_gbuffer_variant), compiled even if the shader's own
+	// program failed, so that each program reports its own errors and keeps its previous version on its own
+	const bool gbuffer_variant_compiled = !gbuffer_variant || gbuffer_variant->compile();
+	return program_compiled && gbuffer_variant_compiled;
+}
+
+void Shader::deallocate_resources()
+{
+	if (shader_program_id)
+		glDeleteProgram(shader_program_id);
+	shader_program_id = 0;
+	uniforms.clear();
+	uniform_locations.clear();
+	if (gbuffer_variant)
+		gbuffer_variant->deallocate_resources();
+}
+
+void Shader::use() const
+{
+	glUseProgram(shader_program_id);
+}
+
+// Setters
+// -------
+void Shader::set_texture_slots(const std::vector<std::string>& slots)
+{
+	texture_slots = slots;
+	if (gbuffer_variant)
+		gbuffer_variant->set_texture_slots(slots);
+}
+
+void Shader::set_parameter_defaults(const Material_Parameters& defaults)
+{
+	parameter_defaults = defaults;
+	if (gbuffer_variant)
+		gbuffer_variant->set_parameter_defaults(defaults);
+}
+
+void Shader::set_gbuffer_fragment_shader_path(const std::string& path)
+{
+	// a variant compiled from another file is released first (a new one is compiled by the next compile())
+	if (gbuffer_variant)
+	{
+		gbuffer_variant->deallocate_resources();
+		gbuffer_variant.reset();
+	}
+	if (path.empty())
+		return;
+
+	// the variant has the same vertex and geometry stages as the shader, so that it draws the same geometry, and the
+	// texture slots and parameter defaults of the shader, so that its materials set the same values on it
+	gbuffer_variant = std::make_unique<Shader>(name + " (G-buffer stage)", vertex_shader_path, geometry_shader_path, path);
+	gbuffer_variant->set_texture_slots(texture_slots);
+	gbuffer_variant->set_parameter_defaults(parameter_defaults);
+}
+
+// Uniform Setters
+// ---------------
+void Shader::set_bool(const std::string& name, GLboolean value) const
+{
+	glUniform1i(get_uniform_location(name), (GLint)value);
+}
+
+void Shader::set_int(const std::string& name, GLint value) const
+{
+	glUniform1i(get_uniform_location(name), value);
+}
+
+void Shader::set_float(const std::string& name, GLfloat value) const
+{
+	glUniform1f(get_uniform_location(name), value);
+}
+
+void Shader::set_vec2(const std::string& name, const glm::vec2& vec) const
+{
+	glUniform2fv(get_uniform_location(name), 1, glm::value_ptr(vec));
+}
+
+void Shader::set_vec3(const std::string& name, const glm::vec3& vec) const
+{
+	glUniform3fv(get_uniform_location(name), 1, glm::value_ptr(vec));
+}
+
+void Shader::set_vec4(const std::string& name, const glm::vec4& vec) const
+{
+	glUniform4fv(get_uniform_location(name), 1, glm::value_ptr(vec));
+}
+
+void Shader::set_mat3(const std::string& name, const glm::mat3& mat) const
+{
+	glUniformMatrix3fv(get_uniform_location(name), 1, GL_FALSE, glm::value_ptr(mat));
+}
+
+void Shader::set_mat4(const std::string& name, const glm::mat4& mat) const
+{
+	glUniformMatrix4fv(get_uniform_location(name), 1, GL_FALSE, glm::value_ptr(mat));
+}
+
+// Private Methods
+// ---------------
+bool Shader::compile_program()
+{
 	// the result of this compilation (until it succeeds, the shader keeps its previous program, if any)
 	last_compile_succeeded = false;
 
@@ -61,7 +165,7 @@ bool Shader::compile()
 	{
 		if (!source->is_valid())
 		{ // if a file could not be read, print the error message and return false
-			std::cerr << "[ERROR::SHADER::compile] Shader file reading error in '" << name << "': " << source->error << std::endl;
+			std::cerr << "[ERROR::SHADER::compile_program] Shader file reading error in '" << name << "': " << source->error << std::endl;
 			return false;
 		}
 	}
@@ -162,66 +266,10 @@ bool Shader::compile()
 	uniform_locations.clear(); // the locations of the previous program mean nothing in the new one
 	last_compile_succeeded = true;
 
-	std::cout << "[SUCCESS::SHADER::compile] Shader with name '" << name << "' compiled and linked successfully" << std::endl;
+	std::cout << "[SUCCESS::SHADER::compile_program] Shader with name '" << name << "' compiled and linked successfully" << std::endl;
 	return true; // return true if compilation and linking were successful
 }
 
-void Shader::deallocate_resources()
-{
-	if (shader_program_id)
-		glDeleteProgram(shader_program_id);
-	shader_program_id = 0;
-	uniforms.clear();
-	uniform_locations.clear();
-}
-
-void Shader::use() const
-{
-	glUseProgram(shader_program_id);
-}
-
-void Shader::set_bool(const std::string& name, GLboolean value) const
-{
-	glUniform1i(get_uniform_location(name), (GLint)value);
-}
-
-void Shader::set_int(const std::string& name, GLint value) const
-{
-	glUniform1i(get_uniform_location(name), value);
-}
-
-void Shader::set_float(const std::string& name, GLfloat value) const
-{
-	glUniform1f(get_uniform_location(name), value);
-}
-
-void Shader::set_vec2(const std::string& name, const glm::vec2& vec) const
-{
-	glUniform2fv(get_uniform_location(name), 1, glm::value_ptr(vec));
-}
-
-void Shader::set_vec3(const std::string& name, const glm::vec3& vec) const
-{
-	glUniform3fv(get_uniform_location(name), 1, glm::value_ptr(vec));
-}
-
-void Shader::set_vec4(const std::string& name, const glm::vec4& vec) const
-{
-	glUniform4fv(get_uniform_location(name), 1, glm::value_ptr(vec));
-}
-
-void Shader::set_mat3(const std::string& name, const glm::mat3& mat) const
-{
-	glUniformMatrix3fv(get_uniform_location(name), 1, GL_FALSE, glm::value_ptr(mat));
-}
-
-void Shader::set_mat4(const std::string& name, const glm::mat4& mat) const
-{
-	glUniformMatrix4fv(get_uniform_location(name), 1, GL_FALSE, glm::value_ptr(mat));
-}
-
-// Private Methods
-// ---------------
 GLint Shader::get_uniform_location(const std::string& name) const
 {
 	return uniform_locations.get(name, [this](const std::string& uniform_name) {
@@ -240,7 +288,8 @@ bool Shader::check_compilation_linking_errors(GLuint shader, std::string type, c
 		if (!success)
 		{ // if compilation failed, retrieve the info log, print it, and return false
 			glGetShaderInfoLog(shader, 1024, NULL, info_log);
-			std::cerr << "[ERROR::SHADER::check_compilation_linking_errors] Shader compilation error of type: " << type << "\n"
+			std::cerr << "[ERROR::SHADER::check_compilation_linking_errors] Shader compilation error in '" << name << "' of type: " << type
+					  << "\n"
 					  << info_log << std::endl;
 			// list the files of the source, since the messages identify them by their source string number
 			// (e.g., "0:12" or "0(12)" is line 12 of file 0, depending on the driver)
@@ -258,7 +307,8 @@ bool Shader::check_compilation_linking_errors(GLuint shader, std::string type, c
 		if (!success)
 		{ // if linking the program failed, retrieve the info log, print it, and return false
 			glGetProgramInfoLog(shader, 1024, NULL, info_log);
-			std::cerr << "[ERROR::SHADER::check_compilation_linking_errors] Shader linking error of type: " << type << "\n"
+			std::cerr << "[ERROR::SHADER::check_compilation_linking_errors] Shader linking error in '" << name << "' of type: " << type
+					  << "\n"
 					  << info_log << std::endl;
 			return false;
 		}

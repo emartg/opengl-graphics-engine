@@ -118,13 +118,25 @@ Material_Parameters Material::get_shader_parameters(const Shader& shader)
 // --------------
 void Material::apply() const
 {
-	apply(parameters);
+	if (shader)
+		apply_to(*shader);
+}
+
+void Material::apply(const Material_Parameters& parameters) const
+{
+	if (shader)
+		apply_to(*shader, parameters);
+}
+
+void Material::apply_to(const Shader& program) const
+{
 	if (!shader)
 		return;
-	const auto& slots = shader->get_texture_slots();
+	apply_to(program, parameters);
+	const auto& slots = program.get_texture_slots();
 
 	// set the parameters of the shader that the material does not have to their default values
-	for (const auto& [uniform_name, type] : shader->get_uniforms())
+	for (const auto& [uniform_name, type] : program.get_uniforms())
 	{
 		const std::string parameter_name = get_parameter_name(uniform_name, slots);
 		if (parameter_name.empty())
@@ -132,8 +144,8 @@ void Material::apply() const
 		const auto parameter = parameters.find(parameter_name);
 		if (parameter != parameters.end() && has_parameter_type(parameter->second, type))
 			continue; // already set with the material's value
-		if (const auto default_value = get_default_value(parameter_name, type, shader->get_parameter_defaults()))
-			set_uniform(uniform_name, *default_value);
+		if (const auto default_value = get_default_value(parameter_name, type, program.get_parameter_defaults()))
+			set_uniform(program, uniform_name, *default_value);
 	}
 
 	// bind the texture of each texture slot of the shader to the unit of the slot (or no texture, if the material
@@ -150,18 +162,18 @@ void Material::apply() const
 			glActiveTexture(GL_TEXTURE0 + unit);
 			glBindTexture(GL_TEXTURE_2D, 0);
 		}
-		shader->set_int(UNIFORM_PREFIX + slot, static_cast<GLint>(unit));
-		shader->set_bool(std::string(UNIFORM_PREFIX) + "has_" + slot, has_texture);
+		program.set_int(UNIFORM_PREFIX + slot, static_cast<GLint>(unit));
+		program.set_bool(std::string(UNIFORM_PREFIX) + "has_" + slot, has_texture);
 	}
 	glActiveTexture(GL_TEXTURE0); // leave the first unit active, as the rest of the renderer expects
 }
 
-void Material::apply(const Material_Parameters& parameters) const
+void Material::apply_to(const Shader& program, const Material_Parameters& parameters) const
 {
 	if (!shader)
 		return;
 
-	const auto& uniforms = shader->get_uniforms();
+	const auto& uniforms = program.get_uniforms();
 	for (const auto& [parameter_name, value] : parameters)
 	{
 		const std::string uniform_name = UNIFORM_PREFIX + parameter_name;
@@ -169,7 +181,7 @@ void Material::apply(const Material_Parameters& parameters) const
 		const auto uniform = uniforms.find(uniform_name);
 		if (uniform != uniforms.end() && !has_parameter_type(value, uniform->second))
 			continue;
-		set_uniform(uniform_name, value);
+		set_uniform(program, uniform_name, value);
 	}
 }
 
@@ -240,21 +252,21 @@ Type Material::get_value_in_effect(const std::string& parameter_name, const Mate
 	return fallback;
 }
 
-void Material::set_uniform(const std::string& uniform_name, const Material_Value& value) const
+void Material::set_uniform(const Shader& program, const std::string& uniform_name, const Material_Value& value)
 {
 	std::visit(
-		[this, &uniform_name](const auto& typed_value) {
+		[&program, &uniform_name](const auto& typed_value) {
 			using Type = std::decay_t<decltype(typed_value)>;
 			if constexpr (std::is_same_v<Type, float>)
-				shader->set_float(uniform_name, typed_value);
+				program.set_float(uniform_name, typed_value);
 			else if constexpr (std::is_same_v<Type, bool>)
-				shader->set_bool(uniform_name, typed_value);
+				program.set_bool(uniform_name, typed_value);
 			else if constexpr (std::is_same_v<Type, glm::vec2>)
-				shader->set_vec2(uniform_name, typed_value);
+				program.set_vec2(uniform_name, typed_value);
 			else if constexpr (std::is_same_v<Type, glm::vec3>)
-				shader->set_vec3(uniform_name, typed_value);
+				program.set_vec3(uniform_name, typed_value);
 			else if constexpr (std::is_same_v<Type, glm::vec4>)
-				shader->set_vec4(uniform_name, typed_value);
+				program.set_vec4(uniform_name, typed_value);
 		},
 		value);
 }

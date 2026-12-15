@@ -1066,6 +1066,16 @@ void GUI::draw_debug_window()
 				ImGui::TextUnformatted(shader->get_name().c_str());
 			else
 				ImGui::TextColored(ImVec4{ 1.0f, 0.4f, 0.4f, 1.0f }, "%s (errors, see the console)", shader->get_name().c_str());
+			// a shader with a G-buffer stage has a second program, compiled and reloaded with it, whose result is shown below
+			if (const Shader* gbuffer_variant = shader->get_gbuffer_variant())
+			{
+				ImGui::Indent();
+				if (gbuffer_variant->get_last_compile_succeeded())
+					ImGui::TextDisabled("G-buffer stage");
+				else
+					ImGui::TextColored(ImVec4{ 1.0f, 0.4f, 0.4f, 1.0f }, "G-buffer stage (errors, see the console)");
+				ImGui::Unindent();
+			}
 			ImGui::PopID();
 		}
 

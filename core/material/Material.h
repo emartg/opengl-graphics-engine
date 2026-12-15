@@ -95,6 +95,13 @@ public:
 	// that an object overrides and the material allows (see get_allowed_overrides), after applying the material. A
 	// value of another type than its parameter's is passed over
 	void apply(const Material_Parameters& parameters) const;
+	// Applies the material (see apply) to another program than its shader's, which must be in use: the G-buffer variant
+	// of its shader (see Shader::get_gbuffer_variant), whose uniforms, texture slots, and parameter defaults are read
+	// from that program. Nothing is set without a shader of the material
+	void apply_to(const Shader& program) const;
+	// Sets the given parameters as uniforms of another program than the material's shader (see apply_to), e.g., the
+	// overrides of an object drawn with the G-buffer variant
+	void apply_to(const Shader& program, const Material_Parameters& parameters) const;
 	// Returns true if an object can override the parameter with the given name, i.e., if the material does not block it
 	bool is_override_allowed(const std::string& parameter_name) const { return !blocked_overrides.contains(parameter_name); }
 	// Returns the overrides, among the given ones (e.g., those of an object drawn with the material), of the parameters
@@ -172,8 +179,8 @@ private:
 
 	// Private Methods
 	// ---------------
-	// Sets a uniform of the shader (which must be in use) with the setter of the value's type
-	void set_uniform(const std::string& uniform_name, const Material_Value& value) const;
+	// Sets a uniform of a program (which must be in use) with the setter of the value's type
+	static void set_uniform(const Shader& program, const std::string& uniform_name, const Material_Value& value);
 	// Returns the value of type Type that is in effect for a parameter (see get_color and get_opacity), or the
 	// fallback if neither an allowed override, the material, nor the shader's defaults give one
 	template<typename Type>
