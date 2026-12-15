@@ -81,6 +81,13 @@ public:
 		const std::vector<std::string>&            texture_slots,
 		const Material_Parameters&                 parameter_defaults = {});
 	static Material_Parameters get_shader_parameters(const Shader& shader);
+	// Returns true if a shader can draw materials, i.e., if its program uses a member of its u_material struct (a parameter,
+	// or the sampler or the has_<slot> boolean of a texture slot), which is what a material sets. It is found from the active
+	// uniforms of the program (see Shader::get_uniforms), so it does not depend on whether a material uses the shader yet. The
+	// renderer's internal shaders (e.g., the picking and skybox shaders) have no such member, and neither has a shader that is
+	// not compiled
+	static bool is_material_shader(const std::map<std::string, unsigned int>& uniforms);
+	static bool is_material_shader(const Shader& shader);
 
 	// Public Methods
 	// --------------

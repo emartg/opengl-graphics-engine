@@ -2108,8 +2108,9 @@ void GUI::draw_create_material_popup()
 			return it != materials.end() ? *it : nullptr;
 		};
 
-		// shader of the new material: the shaders of the materials of the library first, and then the other shaders
-		// (e.g., the renderer's own shaders, such as the picking shader), grayed out, since they do not draw materials
+		// shader of the new material: the shaders that draw materials first (those with material parameters or texture
+		// slots, whether or not a material of the library uses them yet), and then the other shaders (the renderer's own
+		// shaders, such as the picking shader), grayed out, since a material would have nothing to set in them
 		ImGui::Text("Shader");
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(POPUP_WIDTH * 0.75f);
@@ -2121,7 +2122,7 @@ void GUI::draw_create_material_popup()
 					ImGui::Separator();
 				for (const auto& shader : shader_library->get_shaders())
 				{
-					if ((find_material_of_shader(shader) != nullptr) != list_material_shaders)
+					if (Material::is_material_shader(*shader) != list_material_shaders)
 						continue;
 					const bool is_selected = shader->get_name() == new_material_shader_name;
 					if (!list_material_shaders)
@@ -2131,7 +2132,7 @@ void GUI::draw_create_material_popup()
 					if (!list_material_shaders)
 					{
 						ImGui::PopStyleColor();
-						ImGui::SetItemTooltip("No material uses this shader (e.g., an internal shader of the renderer)");
+						ImGui::SetItemTooltip("This shader has no material parameters (e.g., an internal shader of the renderer)");
 					}
 					if (is_selected)
 						ImGui::SetItemDefaultFocus();

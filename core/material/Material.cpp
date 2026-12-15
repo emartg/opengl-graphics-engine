@@ -114,6 +114,16 @@ Material_Parameters Material::get_shader_parameters(const Shader& shader)
 	return get_shader_parameters(shader.get_uniforms(), shader.get_texture_slots(), shader.get_parameter_defaults());
 }
 
+bool Material::is_material_shader(const std::map<std::string, unsigned int>& uniforms)
+{
+	return std::any_of(uniforms.begin(), uniforms.end(), [](const auto& uniform) { return uniform.first.starts_with(UNIFORM_PREFIX); });
+}
+
+bool Material::is_material_shader(const Shader& shader)
+{
+	return is_material_shader(shader.get_uniforms());
+}
+
 // Public Methods
 // --------------
 void Material::apply() const
