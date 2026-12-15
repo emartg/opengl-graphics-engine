@@ -19,7 +19,7 @@ Render_Pass::~Render_Pass()
 
 // Public Methods
 // --------------
-void Render_Pass::create(const Render_Pass_Specification& spec)
+bool Render_Pass::create(const Render_Pass_Specification& spec)
 {
 	specification = spec;
 
@@ -150,11 +150,13 @@ void Render_Pass::create(const Render_Pass_Specification& spec)
 	}
 
 	// check if the framebuffer is complete, if not, print an error message
-	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+	const bool is_complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+	if (!is_complete)
 		std::cerr << "[ERROR::RENDER_PASS::create] Framebuffer is not complete!" << std::endl;
 
 	// unbind the framebuffer
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	return is_complete;
 }
 
 void Render_Pass::set_as_draw_buffer(GLint index) const
@@ -250,6 +252,44 @@ GLenum Render_Pass::get_color_format(GLuint index) const
 	if (index < specification.color_formats.size())
 		return specification.color_formats[index];
 	return GL_RGBA8;
+}
+
+std::size_t Render_Pass::get_memory_size() const
+{
+	if (fbo_id == 0)
+		return 0;
+
+	// the bits of the components of a texture (color or depth), as OpenGL reports them for its first (and only) level
+	const auto texture_bits = [](GLuint texture_id) {
+		GLint bits{ 0 };
+		for (GLenum component : { GL_TEXTURE_RED_SIZE,
+								  GL_TEXTURE_GREEN_SIZE,
+								  GL_TEXTURE_BLUE_SIZE,
+								  GL_TEXTURE_ALPHA_SIZE,
+								  GL_TEXTURE_DEPTH_SIZE,
+								  GL_TEXTURE_STENCIL_SIZE })
+		{
+			GLint size{ 0 };
+			glGetTextureLevelParameteriv(texture_id, 0, component, &size);
+			bits += size;
+		}
+		return static_cast<std::size_t>(bits);
+	};
+
+	std::size_t bits_per_pixel{ 0 };
+	for (GLuint texture_id : color_attachment_ids) bits_per_pixel += texture_bits(texture_id);
+	if (depth_texture_id)
+		bits_per_pixel += texture_bits(depth_texture_id);
+	if (rbo_id)
+	{ // the depth and stencil components of the renderbuffer
+		for (GLenum component : { GL_RENDERBUFFER_DEPTH_SIZE, GL_RENDERBUFFER_STENCIL_SIZE })
+		{
+			GLint size{ 0 };
+			glGetNamedRenderbufferParameteriv(rbo_id, component, &size);
+			bits_per_pixel += static_cast<std::size_t>(size);
+		}
+	}
+	return bits_per_pixel * specification.width * specification.height / 8;
 }
 
 // Private Methods

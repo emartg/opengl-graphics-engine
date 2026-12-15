@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -41,8 +42,9 @@ public:
 
 	// Public Methods
 	// --------------
-	// create a framebuffer object (FBO) with the specified render pass specification
-	void create(const Render_Pass_Specification& spec);
+	// create a framebuffer object (FBO) with the specified render pass specification; returns true if the framebuffer is
+	// complete (an incomplete one is also reported as an error)
+	bool create(const Render_Pass_Specification& spec);
 	// Set the framebuffer as the draw buffer for rendering
 	void set_as_draw_buffer(GLint index = 0) const;
 	// Set the framebuffer as the read buffer for reading back data
@@ -67,6 +69,9 @@ public:
 	GLenum get_color_format(GLuint index = 0) const;
 	// Get the texture id of the depth attachment if it was allocated as a texture (0 if not)
 	GLuint get_depth_texture_id() const { return depth_texture_id; }
+	// Get the memory of the attachments in bytes, from the sizes of their components that OpenGL reports (the driver may
+	// add padding of its own), or 0 if the pass was not created
+	std::size_t get_memory_size() const;
 
 private:
 	// Private Attributes

@@ -22,6 +22,10 @@
  * "gbuffer_fragment": "lit_gbuffer.frag.glsl", a fragment stage that writes the surface of each fragment into the
  * G-buffer instead of lighting it, linked with the shader's vertex (and geometry) stage into its G-buffer variant (see
  * Shader::get_gbuffer_variant)
+ * A shader whose textures can make a material translucent says which channel of which texture slot it reads as opacity
+ * (optional): "opacity_channels": { "opacity_map": "r", "albedo_map": "a" }. Each name is one of its texture slots, and
+ * each channel is "r", "g", "b", or "a". An object whose material has a texture with a texel below 1 in such a channel
+ * may blend with what is behind it, so it is not drawn through the G-buffer (see Renderer::get_render_path)
  */
 
 #pragma once
@@ -29,6 +33,7 @@
 #include "../material/Material.h"
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -46,6 +51,8 @@ struct Shader_Descriptor
 	std::filesystem::path    gbuffer_fragment_path; // empty if the shader has no G-buffer stage
 	std::vector<std::string> texture_slots;         // names of the texture slots of the shader's materials (if any)
 	Material_Parameters      parameter_defaults;    // values of the parameters that a material does not set (if any)
+	// channel (0 to 3, for r, g, b, and a) that the shader reads as opacity, by texture slot (if any)
+	std::map<std::string, int> opacity_channels;
 };
 
 class Shader_Library
@@ -74,7 +81,8 @@ public:
 	// directory (the directory of the descriptor). Returns the descriptor, or an empty optional (and an error
 	// message) if the text is not valid JSON, lacks a required field ("name", "vertex", and "fragment"), or has
 	// a field of an invalid type (the optional "geometry" and "gbuffer_fragment" are non-empty strings; the names of
-	// "parameter_defaults" are GLSL identifiers, other than the ones of the texture slots and their has_<slot> booleans)
+	// "parameter_defaults" are GLSL identifiers, other than the ones of the texture slots and their has_<slot> booleans;
+	// the names of "opacity_channels" are texture slots of the descriptor, each with "r", "g", "b", or "a")
 	static std::optional<Shader_Descriptor>
 	parse_descriptor(const std::string& text, const std::filesystem::path& base_dir, std::string& error);
 

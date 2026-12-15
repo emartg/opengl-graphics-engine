@@ -1,12 +1,14 @@
 /*
  * ShaderLibraryTest.cpp
  * This file contains the unit tests of the Shader_Library class that do not require an OpenGL context:
- * the parsing of shader descriptors (their G-buffer stage included), the defaults that no parameter can use, the search of
- * descriptor files, and the validity of the descriptors of the engine's own shaders and of the files of their stages.
+ * the parsing of shader descriptors (their G-buffer stage and opacity channels included), the defaults that no parameter can
+ * use, the search of descriptor files, and the validity of the descriptors of the engine's own shaders and of the files of their
+ * stages.
  */
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -159,6 +161,46 @@ TEST(ShaderLibraryTest, RejectsInvalidParameterDefaults)
 	}
 }
 
+TEST(ShaderLibraryTest, ParsesTheOptionalOpacityChannels)
+{
+	std::string error;
+	const auto  descriptor = Shader_Library::parse_descriptor(
+		R"({ "name": "T", "vertex": "a.vert", "fragment": "a.frag", "textures": [ "albedo_map", "mask_map", "opacity_map" ],
+		     "opacity_channels": { "albedo_map": "a", "mask_map": "g", "opacity_map": "r" } })",
+		fs::path{},
+		error);
+
+	ASSERT_TRUE(descriptor.has_value()) << error;
+	EXPECT_EQ(descriptor->opacity_channels, (std::map<std::string, int>{ { "albedo_map", 3 }, { "mask_map", 1 }, { "opacity_map", 0 } }));
+
+	// without the field, the shader reads no opacity from its textures
+	const auto without =
+		Shader_Library::parse_descriptor(R"({ "name": "T", "vertex": "a.vert", "fragment": "a.frag" })", fs::path{}, error);
+	ASSERT_TRUE(without.has_value()) << error;
+	EXPECT_TRUE(without->opacity_channels.empty());
+}
+
+TEST(ShaderLibraryTest, RejectsInvalidOpacityChannels)
+{
+	// a field that is not an object, a name that is not a texture slot of the shader, and channels that are not r, g, b, or a
+	for (const char* channels : { R"("a")",
+								  R"([ "albedo_map" ])",
+								  R"({ "normal_map": "a" })",
+								  R"({ "albedo_map": "alpha" })",
+								  R"({ "albedo_map": "A" })",
+								  R"({ "albedo_map": "x" })",
+								  R"({ "albedo_map": "" })",
+								  R"({ "albedo_map": 3 })",
+								  R"({ "albedo_map": null })" })
+	{
+		std::string       error;
+		const std::string text = std::string(R"({ "name": "T", "vertex": "a.vert", "fragment": "a.frag", "textures": [ "albedo_map" ], )") +
+			R"("opacity_channels": )" + channels + " }";
+		EXPECT_FALSE(Shader_Library::parse_descriptor(text, fs::path{}, error).has_value()) << channels;
+		EXPECT_NE(error.find("opacity_channels"), std::string::npos) << error;
+	}
+}
+
 TEST(ShaderLibraryTest, ReportsTheDefaultsThatNoParameterCanUse)
 {
 	const Material_Parameters shader_parameters{ { "strength", 0.0f }, { "tint", glm::vec3{ 0.0f } } };
@@ -303,6 +345,27 @@ TEST(ShaderLibraryTest, OnlyTheEngineLitShaderHasAGBufferStage)
 			EXPECT_EQ(descriptor->gbuffer_fragment_path.filename(), "lit_gbuffer.frag.glsl");
 		else
 			EXPECT_TRUE(descriptor->gbuffer_fragment_path.empty()) << file;
+	}
+}
+
+TEST(ShaderLibraryTest, TheEngineLitShaderReadsOpacityFromItsAlbedoAndOpacityMaps)
+{
+	// the channels that lit_material.glsl reads as opacity (get_opacity_component), so that an object whose maps have translucent
+	// texels is drawn forward, where it can blend; the other shaders of the engine read no opacity from a texture
+	for (const auto& file : Shader_Library::find_descriptor_files(fs::path{ ENGINE_UNIT_TESTS_RESOURCES_DIR } / "shaders"))
+	{
+		std::ifstream     stream{ file };
+		std::stringstream text;
+		text << stream.rdbuf();
+
+		std::string error;
+		const auto  descriptor = Shader_Library::parse_descriptor(text.str(), file.parent_path(), error);
+		ASSERT_TRUE(descriptor.has_value()) << file << ": " << error;
+
+		if (file.filename() == "lit.shader.json")
+			EXPECT_EQ(descriptor->opacity_channels, (std::map<std::string, int>{ { "albedo_map", 3 }, { "opacity_map", 0 } }));
+		else
+			EXPECT_TRUE(descriptor->opacity_channels.empty()) << file;
 	}
 }
 

@@ -83,6 +83,9 @@ public:
 	const std::vector<std::string>& get_texture_slots() const { return texture_slots; }
 	// values of the material parameters that a material does not set (the others are zero, see Material::apply)
 	const Material_Parameters& get_parameter_defaults() const { return parameter_defaults; }
+	// channel (0 to 3, for r, g, b, and a) that the shader reads as opacity, by texture slot: a material with a texture that has
+	// a texel below 1 in that channel may be drawn translucent (see Renderer::get_render_path)
+	const std::map<std::string, int>& get_opacity_channels() const { return opacity_channels; }
 	// active uniforms of the program (those that its stages use), by name (e.g., "u_material.shininess"), with their
 	// OpenGL types (e.g., GL_FLOAT). They are read when the program is linked, and are empty before it is compiled
 	const std::map<std::string, GLenum>& get_uniforms() const { return uniforms; }
@@ -98,6 +101,7 @@ public:
 	// (the texture slots and the parameter defaults are also those of the G-buffer variant, if the shader has one)
 	void set_texture_slots(const std::vector<std::string>& slots);
 	void set_parameter_defaults(const Material_Parameters& defaults);
+	void set_opacity_channels(const std::map<std::string, int>& channels) { opacity_channels = channels; }
 	// Gives the shader a G-buffer stage, read from the given fragment shader file (see get_gbuffer_variant), or removes it
 	// with an empty path (releasing the program of its variant). The variant is compiled by the next compile()
 	void set_gbuffer_fragment_shader_path(const std::string& path);
@@ -128,6 +132,8 @@ private:
 	std::vector<std::string> texture_slots; // names of the texture slots of the shader's materials
 
 	Material_Parameters parameter_defaults; // values of the material parameters that a material does not set
+
+	std::map<std::string, int> opacity_channels; // channel that the shader reads as opacity, by texture slot
 
 	std::map<std::string, GLenum> uniforms; // active uniforms of the program, with their types
 

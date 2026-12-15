@@ -4,5 +4,6 @@
   "fragment": "lit.frag.glsl",
   "gbuffer_fragment": "lit_gbuffer.frag.glsl",
   "textures": [ "albedo_map", "metallic_map", "opacity_map" ],
-  "parameter_defaults": { "color": [ 1.0, 1.0, 1.0 ], "opacity": 1.0 }
+  "parameter_defaults": { "color": [ 1.0, 1.0, 1.0 ], "opacity": 1.0 },
+  "opacity_channels": { "albedo_map": "a", "opacity_map": "r" }
 }

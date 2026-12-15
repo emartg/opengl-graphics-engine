@@ -18,7 +18,10 @@
 #include <cstddef>
 #include <cstring>
 #include <functional>
+#include <iomanip>
+#include <iterator>
 #include <map>
+#include <sstream>
 #include <utility>
 
 #include "SKYBOX.h"      // skybox vertex data
@@ -79,6 +82,29 @@ GLuint Renderer::get_skybox_face_size(GLint equirect_width, GLint max_size)
 	return size;
 }
 
+const char* Renderer::get_screen_debug_mode_name(GLuint mode)
+{
+	// the names in the order of Screen_Debug_Mode
+	static constexpr const char* NAMES[SCREEN_DEBUG_MODE_COUNT]{
+		"Normal",          "Inverted Colors", "Picking Colors",    "Solid Color",        "Grid Overlay",   "G-Buffer Position",
+		"G-Buffer Normal", "G-Buffer Albedo", "G-Buffer Specular", "G-Buffer Shininess", "G-Buffer Depth", "G-Buffer Overview"
+	};
+	return mode < SCREEN_DEBUG_MODE_COUNT ? NAMES[mode] : "Unknown";
+}
+
+bool Renderer::is_gbuffer_debug_mode(GLuint mode)
+{
+	return mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) &&
+		mode <= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_OVERVIEW);
+}
+
+const char* Renderer::get_gbuffer_overview_tile_name(GLuint tile)
+{
+	// the tiles row by row, as screen_quad.frag.glsl draws them (the last two are empty)
+	static constexpr const char* NAMES[]{ "Final Image", "Position", "Normal", "Albedo", "Specular", "Shininess", "Depth" };
+	return tile < std::size(NAMES) ? NAMES[tile] : "";
+}
+
 // Public Methods
 // --------------
 void Renderer::release_resources()
@@ -86,6 +112,7 @@ void Renderer::release_resources()
 	// deallocate the OpenGL objects of the main render pass (the object itself is deleted by the destructor)
 	if (main_render_pass)
 		main_render_pass->deallocate_resources();
+	release_gbuffer_render_pass();
 
 	// delete screen-quad GL objects if created, and reset their ids (so that they are not deleted twice)
 	if (screen_quad_ebo)
@@ -153,6 +180,34 @@ void Renderer::config_opengl() const
 	glEnable(GL_BLEND);                                // enable blending
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); // standard alpha blending function (default)
 	glBlendEquation(GL_FUNC_ADD);                      // standard blend equation (default)
+}
+
+bool Renderer::check_opengl_limits() const
+{
+	GLint max_draw_buffers{ 0 }, max_color_attachments{ 0 }, max_texture_units{ 0 };
+	glGetIntegerv(GL_MAX_DRAW_BUFFERS, &max_draw_buffers);
+	glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &max_color_attachments);
+	glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &max_texture_units); // the units of a fragment shader
+	std::cout << "[INFO::RENDERER::check_opengl_limits] Draw buffers: " << max_draw_buffers
+			  << ", color attachments: " << max_color_attachments << ", texture image units of a fragment shader: " << max_texture_units
+			  << std::endl;
+
+	// the G-buffer writes its attachments at once, and a material shader samples its texture slots and the environment map
+	bool is_enough{ true };
+	if (max_draw_buffers < static_cast<GLint>(GBUFFER_ATTACHMENT_COUNT) ||
+		max_color_attachments < static_cast<GLint>(GBUFFER_ATTACHMENT_COUNT))
+	{
+		std::cerr << "[WARNING::RENDERER::check_opengl_limits] The G-buffer needs " << GBUFFER_ATTACHMENT_COUNT
+				  << " draw buffers and color attachments, so the G-buffer views may show nothing" << std::endl;
+		is_enough = false;
+	}
+	if (max_texture_units < static_cast<GLint>(ENVIRONMENT_MAP_UNIT + 1))
+	{
+		std::cerr << "[WARNING::RENDERER::check_opengl_limits] The materials use " << ENVIRONMENT_MAP_UNIT + 1
+				  << " texture units in a fragment shader, so the textures of some materials may not be sampled" << std::endl;
+		is_enough = false;
+	}
+	return is_enough;
 }
 
 void Renderer::clear_buffers(Buffer_Type buffer_type) const
@@ -234,6 +289,7 @@ void Renderer::frame_start_config()
 	last_frame_time       = current_frame;
 
 	ensure_offscren_render_pass(); // ensure the offscreen target matches the scene viewport (which the GUI may have just changed)
+	ensure_gbuffer_render_pass();  // the G-buffer exists, with the same size, only while a G-buffer view is shown
 
 	auto  core          = Core::get_instance();
 	auto& scene_manager = core->get_scene_manager();
@@ -301,6 +357,13 @@ void Renderer::render_scene()
 		shader->set_mat4("u_view", view);
 		shader->set_mat4("u_projection", projection);
 		shader->set_mat3("u_inv_view_rot", inv_view_rot);
+		// the G-buffer variant of the shader is not in the library, and has the same vertex stage
+		if (const Shader* gbuffer_variant = shader->get_gbuffer_variant())
+		{
+			gbuffer_variant->use();
+			gbuffer_variant->set_mat4("u_view", view);
+			gbuffer_variant->set_mat4("u_projection", projection);
+		}
 	}
 
 	// lights of the scene (their data is uploaded to the light buffer by upload_lights(), in frame_start_config())
@@ -473,6 +536,18 @@ void Renderer::render_scene()
 	// re-enable face culling after rendering the light gizmos
 	glEnable(GL_CULL_FACE);
 
+	// G-buffer pass (only while a G-buffer view is shown, see ensure_gbuffer_render_pass): the opaque nodes whose render path
+	// is deferred are drawn into the G-buffer, after the frame, which they do not change
+	gbuffer_node_count = 0;
+	if (gbuffer_render_pass && is_gbuffer_complete)
+	{
+		std::vector<std::shared_ptr<Node>> deferred_nodes;
+		for (const auto& node : opaque_nodes)
+			if (get_render_path(*node) == Render_Path::DEFERRED)
+				deferred_nodes.push_back(node);
+		render_gbuffer_pass(deferred_nodes, view);
+	}
+
 	// after the scene is rendered offscreen, composite to the default framebuffer
 	composite_to_screen();
 
@@ -496,7 +571,7 @@ void Renderer::frame_end_config() const
 
 // Protected Methods
 // -----------------
-void Renderer::render_node(const std::shared_ptr<Node>& node)
+void Renderer::render_node(const std::shared_ptr<Node>& node, Draw_Stage stage)
 {
 	if (!node)
 	{ // if the node is null, print an error message and return
@@ -506,6 +581,10 @@ void Renderer::render_node(const std::shared_ptr<Node>& node)
 
 	if (!node->get_is_visible())
 		return; // if the node is not visible, skip rendering
+
+	// a gizmo is drawn forward only (it has no material, see get_render_path)
+	if (stage == Draw_Stage::GBUFFER && node->get_gizmo_type() != Gizmo_Type::NONE)
+		return;
 
 	// handle two-sided nodes by disabling face culling temporarily if needed
 	const GLboolean cull_was_enabled     = glIsEnabled(GL_CULL_FACE);
@@ -519,7 +598,7 @@ void Renderer::render_node(const std::shared_ptr<Node>& node)
 		case Gizmo_Type::NONE: // if the node is not a gizmo, render its meshes (if any) with their materials
 		{
 			glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); // fill mode for regular nodes
-			draw_model_meshes(*node);
+			draw_model_meshes(*node, stage);
 		}
 		break;
 		// gizmos for light sources (DIRECTIONAL_LIGHT, POINT_LIGHT, SPOTLIGHT)
@@ -574,7 +653,39 @@ bool Renderer::is_transparent(const Node& node) const
 	return false;
 }
 
-std::shared_ptr<Shader> Renderer::bind_material(const Material& material, const Node& node) const
+Render_Path Renderer::get_render_path(const Node& node) const
+{
+	if (node.get_gizmo_type() != Gizmo_Type::NONE)
+		return Render_Path::FORWARD_GIZMO;
+	if (is_transparent(node)) // blended with what is behind it, which the G-buffer cannot hold
+		return Render_Path::FORWARD_TRANSPARENT;
+
+	for (const auto& mesh : node.get_meshes())
+	{
+		if (!mesh)
+			continue;
+		const auto material = get_mesh_material(node, *mesh);
+		const auto shader   = material ? material->get_shader() : nullptr;
+
+		// the shader must have a G-buffer stage whose program works (a failed reload keeps the previous program)
+		const Shader* gbuffer_variant = shader ? shader->get_gbuffer_variant() : nullptr;
+		if (!gbuffer_variant || gbuffer_variant->get_shader_program_id() == 0)
+			return Render_Path::FORWARD_WITHOUT_GBUFFER_STAGE;
+
+		// a texture that the shader reads as opacity, with a texel below 1, may blend (the G-buffer stage discards only the
+		// texels that are cut out)
+		for (const auto& [slot, channel] : shader->get_opacity_channels())
+		{
+			const auto texture = material->get_textures().find(slot);
+			if (texture != material->get_textures().end() && texture->second && channel >= 0 && channel < 4 &&
+				texture->second->get_lowest_channel_values()[channel] < 1.0f)
+				return Render_Path::FORWARD_TRANSLUCENT_TEXTURE;
+		}
+	}
+	return Render_Path::DEFERRED;
+}
+
+const Shader* Renderer::bind_material(const Material& material, const Node& node, Draw_Stage stage) const
 {
 	if (!material.get_shader())
 	{ // if the material has no shader, print an error message and return
@@ -582,19 +693,28 @@ std::shared_ptr<Shader> Renderer::bind_material(const Material& material, const 
 		return nullptr;
 	}
 
-	// use the material's shader, and set the material parameters and textures, the parameters that the node
-	// overrides, and the node's world model matrix
-	const auto& shader = material.get_shader();
-	shader->use();
-	material.apply();
+	// the program of the stage: the material's shader, or its G-buffer variant (which get_render_path checked)
+	const Shader* program = stage == Draw_Stage::GBUFFER ? material.get_shader()->get_gbuffer_variant() : material.get_shader().get();
+	if (!program)
+	{
+		std::cerr << "[ERROR::RENDERER::bind_material] The shader of the material " << material.get_name() << " has no G-buffer stage"
+				  << std::endl;
+		return nullptr;
+	}
+
+	// use the program, and set the material parameters and textures, the parameters that the node overrides, and the node's
+	// world model matrix
+	program->use();
+	material.apply_to(*program);
 	// the overrides that the material blocks are left out; checked here, for each material that draws the node, since a
 	// node can be drawn with several materials, and its material can change
 	if (!node.get_material_overrides().empty())
-		material.apply(material.get_allowed_overrides(node.get_material_overrides()));
-	shader->set_mat4("u_model", node.get_world_model_matrix());
-	if (material.get_environment_mode() != Environment_Mode::NONE)
-		bind_environment_map(material, node, *shader);
-	return shader;
+		material.apply_to(*program, material.get_allowed_overrides(node.get_material_overrides()));
+	program->set_mat4("u_model", node.get_world_model_matrix());
+	// the G-buffer stage samples no environment map (the materials that do are drawn forward)
+	if (stage == Draw_Stage::FORWARD && material.get_environment_mode() != Environment_Mode::NONE)
+		bind_environment_map(material, node, *program);
+	return program;
 }
 
 void Renderer::bind_environment_map(const Material& material, const Node& node, const Shader& shader) const
@@ -630,7 +750,7 @@ void Renderer::bind_environment_map(const Material& material, const Node& node, 
 	glActiveTexture(GL_TEXTURE0);
 }
 
-void Renderer::draw_model_meshes(const Node& node) const
+void Renderer::draw_model_meshes(const Node& node, Draw_Stage stage) const
 {
 	// draw each mesh of the node with its material, binding a material only when it changes between meshes
 	const Material* bound_material = nullptr;
@@ -647,7 +767,7 @@ void Renderer::draw_model_meshes(const Node& node) const
 		}
 		if (material.get() != bound_material)
 		{
-			if (!bind_material(*material, node))
+			if (!bind_material(*material, node, stage))
 				continue;
 			bound_material = material.get();
 		}
@@ -756,10 +876,10 @@ void Renderer::upload_lights()
 	light_count_last_frame = static_cast<std::size_t>(light_count);
 }
 
-void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes)
+void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes, Draw_Stage stage)
 {
-	instanced_node_count      = 0;
-	instanced_draw_call_count = 0;
+	// the counts of this call (those of the forward stage are the ones shown, see get_instanced_node_count)
+	std::size_t node_count{ 0 }, draw_call_count{ 0 };
 
 	// per-instance data of a node drawn with instancing (read by the material's shader as vertex attributes)
 	struct Instance_Data
@@ -791,7 +911,7 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 			!node->get_is_two_sided();
 		if (!is_instanceable)
 		{
-			render_node(node);
+			render_node(node, stage);
 			continue;
 		}
 
@@ -807,7 +927,7 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 		// a geometry used by a single node is rendered as usual (instancing would not save any draw call)
 		if (group.nodes.size() < 2)
 		{
-			render_node(group.nodes.front());
+			render_node(group.nodes.front(), stage);
 			continue;
 		}
 
@@ -849,10 +969,12 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 		glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, sizeof(Instance_Data), (void*)offsetof(Instance_Data, color));
 		glVertexAttribDivisor(7, 1);
 
-		// draw all the instances with a single draw call
-		const auto& shader = group.material->get_shader();
+		// draw all the instances with a single draw call, with the program of the stage (the G-buffer variant has the same
+		// vertex stage, so it reads the same per-instance attributes)
+		const Shader* shader =
+			stage == Draw_Stage::GBUFFER ? group.material->get_shader()->get_gbuffer_variant() : group.material->get_shader().get();
 		shader->use();
-		group.material->apply();
+		group.material->apply_to(*shader);
 		shader->set_bool("u_instanced", GL_TRUE);
 		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 		glDrawElementsInstanced(
@@ -868,8 +990,14 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 		glBindVertexArray(0);
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-		instanced_node_count += group.nodes.size();
-		++instanced_draw_call_count;
+		node_count += group.nodes.size();
+		++draw_call_count;
+	}
+
+	if (stage == Draw_Stage::FORWARD)
+	{
+		instanced_node_count      = node_count;
+		instanced_draw_call_count = draw_call_count;
 	}
 }
 
@@ -915,6 +1043,137 @@ void Renderer::ensure_offscren_render_pass()
 	}
 
 	init_screen_quad(); // initialize the screen quad if it hasn't been initialized yet
+}
+
+void Renderer::ensure_gbuffer_render_pass()
+{
+	// report a change of the screen debug mode once (a GUI changes it between two frames)
+	const GLuint mode = screen_debug_params.debug_mode;
+	if (mode != last_debug_mode)
+	{
+		std::cout << "[INFO::RENDERER::ensure_gbuffer_render_pass] Screen debug mode: " << get_screen_debug_mode_name(mode)
+				  << (is_gbuffer_debug_mode(mode) ? " (the G-buffer pass runs while it is shown)" : "") << std::endl;
+		last_debug_mode = mode;
+	}
+
+	// without a G-buffer view, the G-buffer is not drawn, so its memory is given back
+	if (!is_gbuffer_debug_mode(mode))
+	{
+		if (gbuffer_render_pass)
+		{
+			release_gbuffer_render_pass();
+			std::cout << "[INFO::RENDERER::ensure_gbuffer_render_pass] G-buffer released (no G-buffer view is shown)" << std::endl;
+		}
+		return;
+	}
+
+	// the G-buffer has the size of the offscreen pass (the scene viewport), so that a pixel is the same pixel in both
+	if (offscreen_width == 0 || offscreen_height == 0)
+		return;
+	if (gbuffer_render_pass && gbuffer_width == offscreen_width && gbuffer_height == offscreen_height)
+		return;
+
+	// the attachments that resources/shaders/include/gbuffer.glsl writes: the position needs full floats (half floats store
+	// it in steps of centimetres a few metres away), the normal and the specular color with the shininess half floats, and
+	// the albedo 8 bits per channel, as the final image has; the depth is a texture of the format of the main pass, so that
+	// it can be copied into it
+	Render_Pass_Specification spec{};
+	spec.width                  = offscreen_width;
+	spec.height                 = offscreen_height;
+	spec.color_attachment_count = GBUFFER_ATTACHMENT_COUNT;
+	spec.color_formats          = { GL_RGBA32F, GL_RGBA16F, GL_RGBA8, GL_RGBA16F };
+	spec.has_depth_attachment   = true;
+	spec.has_stencil_attachment = false;
+	spec.depth_as_texture       = true;
+
+	if (!gbuffer_render_pass)
+		gbuffer_render_pass = std::make_unique<Render_Pass>();
+	is_gbuffer_complete = gbuffer_render_pass->create(spec);
+	gbuffer_width       = offscreen_width;
+	gbuffer_height      = offscreen_height;
+	gbuffer_memory_size = gbuffer_render_pass->get_memory_size();
+
+	if (!is_gbuffer_complete)
+	{ // the pass reported the incomplete framebuffer; the views show nothing until the size changes
+		std::cerr << "[ERROR::RENDERER::ensure_gbuffer_render_pass] The G-buffer of " << gbuffer_width << " x " << gbuffer_height
+				  << " cannot be drawn into, so the G-buffer views show nothing" << std::endl;
+		return;
+	}
+	// the memory as OpenGL reports the sizes of the components (a stream of its own, so that the format of std::cout is kept)
+	std::ostringstream memory;
+	memory << std::fixed << std::setprecision(1) << gbuffer_memory_size / (1024.0 * 1024.0) << " MB (" << std::setprecision(0)
+		   << gbuffer_memory_size / (static_cast<double>(gbuffer_width) * gbuffer_height) << " bytes per pixel)";
+	std::cout << "[INFO::RENDERER::ensure_gbuffer_render_pass] G-buffer created: " << gbuffer_width << " x " << gbuffer_height
+			  << ", attachments RGBA32F (position), RGBA16F (normal), RGBA8 (albedo), RGBA16F (specular and shininess), and a "
+			  << "24-bit depth texture; " << memory.str() << std::endl;
+}
+
+void Renderer::release_gbuffer_render_pass()
+{
+	if (gbuffer_render_pass)
+	{
+		gbuffer_render_pass->deallocate_resources();
+		gbuffer_render_pass.reset();
+	}
+	gbuffer_width = gbuffer_height = 0;
+	gbuffer_memory_size            = 0;
+	is_gbuffer_complete            = false;
+	gbuffer_node_count             = 0;
+}
+
+void Renderer::render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nodes, const glm::mat4& view)
+{
+	// clear every attachment to zero (a position with a w of 0 tells that no surface was written there) and the depth to the far
+	// plane, without changing the clear color of the frame
+	gbuffer_render_pass->bind();
+	const GLfloat zero[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
+	const GLfloat far_depth{ 1.0f };
+	for (GLint attachment = 0; attachment < static_cast<GLint>(GBUFFER_ATTACHMENT_COUNT); ++attachment)
+		glClearBufferfv(GL_COLOR, attachment, zero);
+	glClearBufferfv(GL_DEPTH, 0, &far_depth);
+
+	// the G-buffer holds the surfaces as they are: blending would mix its values with the cleared ones (the w of the normal,
+	// e.g., is 0)
+	const GLboolean was_blending = glIsEnabled(GL_BLEND);
+	glDisable(GL_BLEND);
+	render_opaque_nodes(nodes, Draw_Stage::GBUFFER);
+	if (was_blending)
+		glEnable(GL_BLEND);
+	gbuffer_node_count = nodes.size();
+
+	// the depths that the position and depth views are scaled to: the nearest and the farthest point of the bounding boxes of the
+	// nodes from the camera, along its direction, within its clip planes (the clip planes when no node has a bounding box), so
+	// that the views use their whole scale for what was drawn
+	const auto&   camera     = Core::get_instance()->get_scene_manager()->get_camera();
+	const GLfloat near_plane = camera ? camera->get_near_plane() : Camera::NEAR_PLANE;
+	const GLfloat far_plane  = camera ? camera->get_far_plane() : Camera::FAR_PLANE;
+	GLfloat       nearest{ far_plane }, farthest{ 0.0f };
+	for (const auto& node : nodes)
+	{
+		const Bounding_Box box = node->get_world_bounding_box();
+		if (!box.is_valid())
+			continue;
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const glm::vec3 point{ corner & 1 ? box.get_max().x : box.get_min().x,
+								   corner & 2 ? box.get_max().y : box.get_min().y,
+								   corner & 4 ? box.get_max().z : box.get_min().z };
+			const GLfloat   depth = -(view * glm::vec4{ point, 1.0f }).z; // the camera looks down its -z axis
+			nearest               = std::min(nearest, depth);
+			farthest              = std::max(farthest, depth);
+		}
+	}
+	if (farthest <= near_plane)
+		gbuffer_visible_depths = glm::vec2{ near_plane, far_plane };
+	else
+	{ // within the clip planes, and apart (a flat object facing the camera has a single depth)
+		const GLfloat far_depth  = std::min(farthest, far_plane);
+		const GLfloat near_depth = std::clamp(nearest, near_plane, far_depth);
+		gbuffer_visible_depths   = glm::vec2{ std::min(near_depth, far_depth - near_plane), far_depth };
+	}
+
+	// the frame goes on in the main pass
+	main_render_pass->bind();
 }
 
 void Renderer::init_screen_quad()
@@ -1094,6 +1353,25 @@ void Renderer::composite_to_screen()
 	screen_quad_shader->set_int("u_outline_depth_texture", 3);
 	glBindTexture(GL_TEXTURE_2D, outline_depth_tex);
 
+	// bind the attachments of the G-buffer and its depth to the units that follow (only in a G-buffer view, whose G-buffer was
+	// drawn in this frame; no texture otherwise), and give the range that the position and depth views are scaled to
+	const char* const gbuffer_samplers[]{ "u_gbuffer_position",
+										  "u_gbuffer_normal",
+										  "u_gbuffer_albedo",
+										  "u_gbuffer_specular",
+										  "u_gbuffer_depth" };
+	const bool        shows_gbuffer = is_gbuffer_debug_mode(screen_debug_params.debug_mode) && gbuffer_render_pass && is_gbuffer_complete;
+	for (GLuint index = 0; index < std::size(gbuffer_samplers); ++index)
+	{
+		const GLuint texture_id = !shows_gbuffer ? 0
+			: index < GBUFFER_ATTACHMENT_COUNT   ? gbuffer_render_pass->get_texture_id(index)
+												 : gbuffer_render_pass->get_depth_texture_id();
+		glActiveTexture(GL_TEXTURE0 + GBUFFER_FIRST_COMPOSITE_UNIT + index);
+		glBindTexture(GL_TEXTURE_2D, texture_id);
+		screen_quad_shader->set_int(gbuffer_samplers[index], static_cast<GLint>(GBUFFER_FIRST_COMPOSITE_UNIT + index));
+	}
+	screen_quad_shader->set_vec2("u_gbuffer_visible_depths", gbuffer_visible_depths);
+
 	// bind the outline mask texture to texture unit 1 and set it as the active texture
 	glActiveTexture(GL_TEXTURE1);
 	screen_quad_shader->set_int("u_outline_mask_texture", 1);
@@ -1109,6 +1387,17 @@ void Renderer::composite_to_screen()
 
 	// unbind the texture to avoid accidental modifications
 	glBindTexture(GL_TEXTURE_2D, 0);
+
+	// unbind the G-buffer, so that the next frame does not draw into textures that are still bound for sampling
+	if (shows_gbuffer)
+	{
+		for (GLuint index = 0; index < std::size(gbuffer_samplers); ++index)
+		{
+			glActiveTexture(GL_TEXTURE0 + GBUFFER_FIRST_COMPOSITE_UNIT + index);
+			glBindTexture(GL_TEXTURE_2D, 0);
+		}
+		glActiveTexture(GL_TEXTURE0);
+	}
 
 	glEnable(GL_DEPTH_TEST); // re-enable the depth test for subsequent rendering
 

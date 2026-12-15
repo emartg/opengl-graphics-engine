@@ -123,6 +123,35 @@ Shader_Library::parse_descriptor(const std::string& text, const std::filesystem:
 		}
 	}
 
+	// optional field: the channel that the shader reads as opacity, by texture slot
+	std::map<std::string, int> opacity_channels;
+	if (json.contains("opacity_channels"))
+	{
+		if (!json["opacity_channels"].is_object())
+		{
+			error =
+				"The field \"opacity_channels\" must be an object with a channel for each texture slot (e.g., { \"albedo_map\": \"a\" })";
+			return std::nullopt;
+		}
+		for (const auto& [slot, json_channel] : json["opacity_channels"].items())
+		{
+			// the channel is read from the texture of the slot, so the slot must be one of the shader's
+			if (std::find(texture_slots.begin(), texture_slots.end(), slot) == texture_slots.end())
+			{
+				error = "The name \"" + slot + "\" of \"opacity_channels\" is not a texture slot of the shader";
+				return std::nullopt;
+			}
+			const std::string channel_names{ "rgba" };
+			const std::string channel = json_channel.is_string() ? json_channel.get<std::string>() : std::string{};
+			if (channel.size() != 1 || channel_names.find(channel[0]) == std::string::npos)
+			{
+				error = "The channel of \"" + slot + "\" in \"opacity_channels\" must be \"r\", \"g\", \"b\", or \"a\"";
+				return std::nullopt;
+			}
+			opacity_channels[slot] = static_cast<int>(channel_names.find(channel[0]));
+		}
+	}
+
 	// resolve the stage files relative to the directory of the descriptor
 	Shader_Descriptor descriptor;
 	descriptor.name                  = name;
@@ -132,6 +161,7 @@ Shader_Library::parse_descriptor(const std::string& text, const std::filesystem:
 	descriptor.gbuffer_fragment_path = gbuffer_fragment_file.empty() ? std::filesystem::path{} : base_dir / gbuffer_fragment_file;
 	descriptor.texture_slots         = std::move(texture_slots);
 	descriptor.parameter_defaults    = std::move(parameter_defaults);
+	descriptor.opacity_channels      = std::move(opacity_channels);
 	return descriptor;
 }
 
@@ -213,6 +243,7 @@ bool Shader_Library::load_directory(const std::filesystem::path& dir)
 			descriptor->fragment_path.string());
 		shader->set_texture_slots(descriptor->texture_slots);
 		shader->set_parameter_defaults(descriptor->parameter_defaults);
+		shader->set_opacity_channels(descriptor->opacity_channels);
 		shader->set_gbuffer_fragment_shader_path(descriptor->gbuffer_fragment_path.string());
 		const bool compiled = shader->compile();
 		if (!shader->get_last_compile_succeeded())
