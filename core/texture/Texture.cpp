@@ -7,6 +7,8 @@
 
 #include "Texture.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <iostream>
 
 #include <stb_image.h>
@@ -109,6 +111,9 @@ GLuint Texture::load_texture_from_file(const GLchar* path)
 		glBindTexture(GL_TEXTURE_2D, texture_id);
 		glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
 		glGenerateMipmap(GL_TEXTURE_2D); // generate mipmaps for the texture
+
+		// keep the lowest value of each channel, which tells, e.g., whether the image has translucent texels
+		lowest_channel_values = get_lowest_channel_values(data, width, height, component_count);
 
 		// set the texture wrapping/filtering options (on the currently bound texture object)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -289,4 +294,32 @@ std::string Texture::texture_type_to_string(const Texture_Type type)
 		case Texture_Type::HDR_EQUIRECTANGULAR: return "HDR_EQUIRECTANGULAR";
 		default: return "UNDEFINED";
 	}
+}
+
+glm::vec4 Texture::get_lowest_channel_values(const unsigned char* data, int width, int height, int component_count)
+{
+	if (!data || width <= 0 || height <= 0 || component_count < 1 || component_count > 4)
+		return glm::vec4{ 1.0f };
+
+	// the lowest value of each component of the image, read texel by texel (stopping once every component has reached 0)
+	unsigned char     lowest[4]{ 255, 255, 255, 255 };
+	const std::size_t texel_count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+	for (std::size_t texel = 0; texel < texel_count; ++texel)
+	{
+		const unsigned char* components   = data + texel * component_count;
+		bool                 all_are_zero = true;
+		for (int component = 0; component < component_count; ++component)
+		{
+			lowest[component] = std::min(lowest[component], components[component]);
+			all_are_zero      = all_are_zero && lowest[component] == 0;
+		}
+		if (all_are_zero)
+			break;
+	}
+
+	// a shader reads the missing green and blue channels as 0 and a missing alpha channel as 1 (an image of 1 component is
+	// red, of 2 components red and green, and of 3 components red, green, and blue)
+	glm::vec4 values{ 0.0f, 0.0f, 0.0f, 1.0f };
+	for (int component = 0; component < component_count; ++component) values[component] = lowest[component] / 255.0f;
+	return values;
 }

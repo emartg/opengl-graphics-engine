@@ -114,9 +114,10 @@ void GUI::draw()
 		assets_window.clear_selection();
 	last_scene_selection_id = scene_selection_id;
 
-	configure_gui_layout(); // configure the layout of the GUI windows based on the display size
-	draw_gui_windows();     // draw the GUI windows (information, settings, and create Windows)
-	handle_gui_input();     // handle ImGui input (mouse and keyboard)
+	configure_gui_layout();         // configure the layout of the GUI windows based on the display size
+	draw_gui_windows();             // draw the GUI windows (information, settings, and create Windows)
+	draw_gbuffer_overview_labels(); // the names of the tiles of the G-Buffer Overview (only while it is shown)
+	handle_gui_input();             // handle ImGui input (mouse and keyboard)
 }
 
 // Private methods
@@ -713,10 +714,13 @@ void GUI::draw_debug_window()
 		// get the renderer screen debug params from the Core instance
 		auto  renderer = Core::get_instance()->get_renderer();
 		auto& params   = renderer->get_screen_debug_params();
-		// vector of strings that represent the different debug modes
-		std::vector<std::string> debug_modes    = { "Normal", "Inverted Colors", "Picking Colors", "Solid Color", "Grid Overlay" };
-		int                      debug_mode_idx = static_cast<int>(params.debug_mode); // current debug mode index
-		bool                     params_changed{ false }; // dirty flag to check if any of the params were changed
+		// names of the debug modes, as the renderer gives them (see Screen_Debug_Mode)
+		std::vector<std::string> debug_modes;
+		for (GLuint mode = 0; mode < Renderer::SCREEN_DEBUG_MODE_COUNT; ++mode)
+			debug_modes.push_back(Renderer::get_screen_debug_mode_name(mode));
+		int debug_mode_idx =
+			static_cast<int>(std::min(params.debug_mode, Renderer::SCREEN_DEBUG_MODE_COUNT - 1)); // current debug mode index
+		bool params_changed{ false }; // dirty flag to check if any of the params were changed
 
 		// local helper to draw the outline color palette (used for outline-capable modes: 0 and 1)
 		auto draw_outline_color_palette = []() {
@@ -894,7 +898,52 @@ void GUI::draw_debug_window()
 					params.grid_line_color.b);
 				break;
 			default:
-				std::cerr << "[ERROR::GUI::draw_debug_window] Unknown screen texture debug mode index: " << debug_mode_idx << std::endl;
+				if (Renderer::is_gbuffer_debug_mode(static_cast<GLuint>(debug_mode_idx)))
+				{ // a G-buffer view: what its colors mean, the G-buffer, and how many objects were drawn into it
+					switch (static_cast<Screen_Debug_Mode>(debug_mode_idx))
+					{
+						case Screen_Debug_Mode::GBUFFER_POSITION:
+							ImGui::TextWrapped(
+								" View-space position: red left to right and green bottom to top (within %.2f units), blue near to far "
+								"(from %.2f to "
+								"%.2f units)",
+								renderer->get_gbuffer_visible_depths().y,
+								renderer->get_gbuffer_visible_depths().x,
+								renderer->get_gbuffer_visible_depths().y);
+							break;
+						case Screen_Debug_Mode::GBUFFER_NORMAL:
+							ImGui::TextWrapped(" View-space normal: red right, green up, blue towards the camera");
+							break;
+						case Screen_Debug_Mode::GBUFFER_ALBEDO:
+							ImGui::TextWrapped(" Albedo: the color of the object times its albedo map");
+							break;
+						case Screen_Debug_Mode::GBUFFER_SPECULAR:
+							ImGui::TextWrapped(" Specular color (white without a metallic map)");
+							break;
+						case Screen_Debug_Mode::GBUFFER_SHININESS:
+							ImGui::TextWrapped(" Shininess on a logarithmic scale (white: 2047)");
+							break;
+						case Screen_Debug_Mode::GBUFFER_DEPTH:
+							ImGui::TextWrapped(
+								" Distance from the camera: near dark, far light (from %.2f to %.2f units)",
+								renderer->get_gbuffer_visible_depths().x,
+								renderer->get_gbuffer_visible_depths().y);
+							break;
+						default: ImGui::TextWrapped(" The final image and every view of the G-buffer"); break;
+					}
+					if (debug_mode_idx == static_cast<int>(Screen_Debug_Mode::GBUFFER_DEPTH))
+						ImGui::TextWrapped(" White: no object drawn through the G-buffer (the far plane)");
+					else
+						ImGui::TextWrapped(" Black: no object drawn through the G-buffer");
+					ImGui::TextWrapped(
+						" G-Buffer: %u x %u, %.1f MB",
+						renderer->get_gbuffer_width(),
+						renderer->get_gbuffer_height(),
+						renderer->get_gbuffer_memory_size() / (1024.0 * 1024.0));
+					ImGui::TextWrapped(" Objects in the G-Buffer: %zu", renderer->get_gbuffer_node_count());
+				}
+				else
+					std::cerr << "[ERROR::GUI::draw_debug_window] Unknown screen texture debug mode index: " << debug_mode_idx << std::endl;
 				break;
 		}
 
@@ -920,7 +969,7 @@ void GUI::draw_debug_window()
 		// make the combo box take the full width of the window
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		// draw a combo box to select the screen texture debug mode (with the current mode as preview)
-		if (ImGui::BeginCombo("##ScreenTextureDebugMode", debug_modes[debug_mode_idx].c_str(), ImGuiComboFlags_HeightSmall))
+		if (ImGui::BeginCombo("##ScreenTextureDebugMode", debug_modes[debug_mode_idx].c_str(), ImGuiComboFlags_HeightLarge))
 		{ // if the combo box is opened
 			for (int n{}; n < debug_modes.size(); n++)
 			{                                             // iterate through all debug modes
@@ -1033,7 +1082,9 @@ void GUI::draw_debug_window()
 			}
 			break;
 			default:
-				std::cerr << "[ERROR::GUI::draw_debug_window] Unknown screen texture debug mode: " << debug_mode_idx << std::endl;
+				// the G-buffer views have no controls
+				if (!Renderer::is_gbuffer_debug_mode(static_cast<GLuint>(debug_mode_idx)))
+					std::cerr << "[ERROR::GUI::draw_debug_window] Unknown screen texture debug mode: " << debug_mode_idx << std::endl;
 				break;
 		}
 
@@ -1086,6 +1137,37 @@ void GUI::draw_debug_window()
 			ImGui::SetWindowFocus(nullptr);     // set focus to no window
 			debug_window_just_appeared = false; // no longer the first frame
 		}
+	}
+}
+
+void GUI::draw_gbuffer_overview_labels() const
+{
+	auto core = Core::get_instance();
+	if (core->get_renderer()->get_screen_debug_params().debug_mode != static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_OVERVIEW))
+		return;
+
+	// the tiles divide the scene viewport (in pixels of the framebuffer, which ImGui measures in its own units) into a grid, as
+	// the composite draws them; each name is written at the top-left corner of its tile, on a dark background
+	const ImGuiIO&       io{ ImGui::GetIO() };
+	const Scene_Viewport viewport{ core->get_scene_viewport() };
+	const ImVec2         origin{ viewport.x / io.DisplayFramebufferScale.x, viewport.y / io.DisplayFramebufferScale.y };
+	const ImVec2         tile_size{ viewport.width / io.DisplayFramebufferScale.x / Renderer::GBUFFER_OVERVIEW_COLUMNS,
+									viewport.height / io.DisplayFramebufferScale.y / Renderer::GBUFFER_OVERVIEW_ROWS };
+	ImDrawList*          draw_list = ImGui::GetBackgroundDrawList(); // behind the windows, over the image of the scene
+	for (GLuint tile = 0; tile < Renderer::GBUFFER_OVERVIEW_COLUMNS * Renderer::GBUFFER_OVERVIEW_ROWS; ++tile)
+	{
+		const char* name = Renderer::get_gbuffer_overview_tile_name(tile);
+		if (name[0] == '\0')
+			continue; // an empty tile
+		const ImVec2 text_position{ origin.x + (tile % Renderer::GBUFFER_OVERVIEW_COLUMNS) * tile_size.x + 6.0f,
+									origin.y + (tile / Renderer::GBUFFER_OVERVIEW_COLUMNS) * tile_size.y + 5.0f };
+		const ImVec2 text_size = ImGui::CalcTextSize(name);
+		draw_list->AddRectFilled(
+			ImVec2{ text_position.x - 4.0f, text_position.y - 2.0f },
+			ImVec2{ text_position.x + text_size.x + 4.0f, text_position.y + text_size.y + 2.0f },
+			IM_COL32(0, 0, 0, 180),
+			3.0f);
+		draw_list->AddText(text_position, IM_COL32(255, 255, 255, 255), name);
 	}
 }
 

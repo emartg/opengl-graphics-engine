@@ -4,8 +4,10 @@ out vec4 FragColor;
 // struct to hold screen debug mode parameters
 struct Screen_Debug_Params
 {
-	int debug_mode;				// current debug mode (0 = normal, 1 = inverted colors, 
-								//					   2 = picking colors, 3 = solid color, 4 = grid overlay)
+	int debug_mode;				// current debug mode (0 = normal, 1 = inverted colors,
+								//					   2 = picking colors, 3 = solid color, 4 = grid overlay,
+								//					   5 to 10 = a view of the G-buffer: position, normal, albedo,
+								//					   specular, shininess, and depth, 11 = G-buffer overview)
 	vec3 solid_color;			// color to use when the debug mode is 1
 	int grid_line_count;		// number of lines in the grid overlay when the debug mode is 2
 	float grid_line_thickness;	// thickness of the lines in the grid overlay when the debug mode is 2
@@ -47,6 +49,36 @@ const float MIN_DEPTH_STEPS = 4.0;
 
 // screen debug mode parameters to control the rendering mode
 uniform Screen_Debug_Params u_screen_debug_params;
+
+// G-buffer of deferred shading, bound only in the G-buffer views (see resources/shaders/include/gbuffer.glsl): the position, the
+// normal, the albedo, and the specular color with the shininess, in view space, and the depth
+uniform sampler2D u_gbuffer_position;		// xyz: position, w: 1 where a surface was written, 0 elsewhere
+uniform sampler2D u_gbuffer_normal;
+uniform sampler2D u_gbuffer_albedo;
+uniform sampler2D u_gbuffer_specular;		// rgb: specular color, a: shininess
+uniform sampler2D u_gbuffer_depth;
+uniform vec2 u_gbuffer_visible_depths;		// distances to the nearest and the farthest drawn point, which the position and depth
+											// views are scaled to
+
+// first G-buffer view, and the overview: a grid of GBUFFER_OVERVIEW_SIZE x GBUFFER_OVERVIEW_SIZE tiles with the final image and
+// each view, row by row from the top-left tile (the names of the tiles are given by Renderer::get_gbuffer_overview_tile_name)
+const int FIRST_GBUFFER_MODE = 5;
+const int GBUFFER_OVERVIEW_MODE = 11;
+const int GBUFFER_OVERVIEW_SIZE = 3;
+const int GBUFFER_VIEW_COUNT = 6;			// position, normal, albedo, specular, shininess, and depth
+// color of the pixels without a surface in the views of the G-buffer, of the empty tiles, and of the lines between the tiles
+const vec3 NO_SURFACE_COLOR = vec3(0.0);
+const vec3 EMPTY_TILE_COLOR = vec3(0.12);
+const vec3 TILE_LINE_COLOR = vec3(0.5);
+// highest shininess of the shininess view (white), which shows log2(1 + shininess) / log2(1 + MAX_VIEW_SHININESS)
+const float MAX_VIEW_SHININESS = 2047.0;
+
+// Returns the color of a view of the G-buffer (0: position, 1: normal, 2: albedo, 3: specular, 4: shininess, 5: depth) at the
+// given texture coordinates
+vec3 gbuffer_view(int view, vec2 uv);
+
+// Returns the color of the G-buffer overview at the given texture coordinates of the scene viewport
+vec3 gbuffer_overview(vec2 uv);
 
 // Creates a grid overlay on the UV coordinates with the screen size and specified parameters
 vec3 grid(vec2 uv, int grid_line_count, float grid_line_thickness, vec3 grid_bg_color, vec3 grid_line_color);
@@ -114,6 +146,15 @@ void main()
 		vec3 color		= grid(v_tex_coords, count, thickness, 
 							   u_screen_debug_params.grid_bg_color, u_screen_debug_params.grid_line_color);
 		base_color		= vec4(color, 1.0);
+	}
+	else if (u_screen_debug_params.debug_mode >= FIRST_GBUFFER_MODE &&
+			 u_screen_debug_params.debug_mode < FIRST_GBUFFER_MODE + GBUFFER_VIEW_COUNT)
+	{ // a view of the G-buffer: one of its attachments, or its depth
+		base_color = vec4(gbuffer_view(u_screen_debug_params.debug_mode - FIRST_GBUFFER_MODE, v_tex_coords), 1.0);
+	}
+	else if (u_screen_debug_params.debug_mode == GBUFFER_OVERVIEW_MODE)
+	{ // the G-buffer overview: the final image and every view of the G-buffer, side by side
+		base_color = vec4(gbuffer_overview(v_tex_coords), 1.0);
 	}
 	else
 	{ // unrecognized debug_mode: default to black solid color
@@ -247,6 +288,64 @@ vec3 hash_id(uint id)
 vec3 boost(vec3 c)
 {
 	return pow(c, vec3(0.8)); // 0.8 gamma = brighten dark colors
+}
+
+vec3 gbuffer_view(int view, vec2 uv)
+{
+	// the depths of the drawn objects, which the depth and the blue of the position are scaled to, and the range of the x and y of
+	// the position (the farthest depth)
+	float nearest	= u_gbuffer_visible_depths.x;
+	float farthest	= max(u_gbuffer_visible_depths.y, nearest + 1e-4);
+	float range		= farthest;
+
+	// the depth is written wherever a surface is, and is 1 (the far plane) elsewhere: near is dark, far is light
+	if (view == 5)
+	{
+		float distance = linear_depth(texture(u_gbuffer_depth, uv).r);
+		return vec3(clamp((distance - nearest) / (farthest - nearest), 0.0, 1.0));
+	}
+
+	// the other views show nothing where no surface was written (the w of the position is 1 where one was)
+	vec4 position = texture(u_gbuffer_position, uv);
+	if (position.w < 0.5)
+		return NO_SURFACE_COLOR;
+
+	if (view == 0) // red: left to right, green: bottom to top, blue: near to far (the camera looks down -z)
+		return clamp(vec3(0.5 + 0.5 * position.xy / range, (-position.z - nearest) / (farthest - nearest)), 0.0, 1.0);
+	if (view == 1) // the normal, from -1..1 to 0..1 (red: right, green: up, blue: towards the camera)
+		return normalize(texture(u_gbuffer_normal, uv).xyz) * 0.5 + 0.5;
+	if (view == 2)
+		return texture(u_gbuffer_albedo, uv).rgb;
+	if (view == 3)
+		return texture(u_gbuffer_specular, uv).rgb;
+	if (view == 4) // grey on a logarithmic scale, so that the usual values (from 2 to a few hundreds) can be told apart
+		return vec3(clamp(log2(1.0 + texture(u_gbuffer_specular, uv).a) / log2(1.0 + MAX_VIEW_SHININESS), 0.0, 1.0));
+	return NO_SURFACE_COLOR;
+}
+
+vec3 gbuffer_overview(vec2 uv)
+{
+	// the tile of the pixel (its row counted from the top) and the coordinates within it
+	vec2 grid		= uv * float(GBUFFER_OVERVIEW_SIZE);
+	int column		= min(int(grid.x), GBUFFER_OVERVIEW_SIZE - 1);
+	int row_from_bottom	= min(int(grid.y), GBUFFER_OVERVIEW_SIZE - 1);
+	int row			= GBUFFER_OVERVIEW_SIZE - 1 - row_from_bottom;
+	vec2 tile_uv	= grid - vec2(float(column), float(row_from_bottom));
+
+	// a line of one pixel between the tiles: on the left edge of every column but the first, and on the top edge of every row
+	// but the first (OpenGL counts the pixels from the bottom)
+	vec2 tile_size	= u_screen_size / float(GBUFFER_OVERVIEW_SIZE);
+	vec2 to_edge	= tile_uv * tile_size;
+	if ((column > 0 && to_edge.x < 1.0) || (row > 0 && to_edge.y >= tile_size.y - 1.0))
+		return TILE_LINE_COLOR;
+
+	// the final image first, then each view of the G-buffer, and empty tiles after them
+	int tile = row * GBUFFER_OVERVIEW_SIZE + column;
+	if (tile == 0)
+		return texture(u_screen_texture, tile_uv).rgb;
+	if (tile <= GBUFFER_VIEW_COUNT)
+		return gbuffer_view(tile - 1, tile_uv);
+	return EMPTY_TILE_COLOR;
 }
 
 float sample_mask(vec2 uv)

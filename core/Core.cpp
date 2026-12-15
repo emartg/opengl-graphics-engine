@@ -235,6 +235,9 @@ bool Core::init()
 	// print the OpenGL version and renderer of the context (useful to diagnose driver issues)
 	std::cout << "[INFO::CORE::init] OpenGL " << glGetString(GL_VERSION) << " (" << glGetString(GL_RENDERER) << ", "
 			  << glGetString(GL_VENDOR) << ")" << std::endl;
+	// and the limits of the context that the renderer relies on (a limit below its needs is only a warning: the engine still
+	// starts, and what needs more is not drawn)
+	renderer->check_opengl_limits();
 
 	// set the viewport to the window size
 	renderer->set_viewport(screen_width, screen_height);

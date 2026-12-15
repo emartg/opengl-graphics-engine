@@ -207,6 +207,8 @@ private:
 	void draw_properties_window();
 	// Draws the Debug Window with debug information and scene and GUI controls
 	void draw_debug_window();
+	// Draws the names of the tiles of the G-Buffer Overview over the scene viewport, behind the windows, while that view is shown
+	void draw_gbuffer_overview_labels() const;
 	// Draws the Material Editor Window (if it is open), which creates, edits, saves, and reloads the materials of the
 	// material library while the scene is rendered with them
 	void draw_material_editor_window();

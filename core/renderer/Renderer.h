@@ -49,6 +49,36 @@ enum class Buffer_Type
 	ALL
 };
 
+// What the composite shows in the scene viewport: the value of Renderer::Screen_Debug_Params::debug_mode (see
+// Renderer::get_screen_debug_mode_name). The G-buffer views show an attachment of the G-buffer of deferred shading, or all of
+// them side by side in a grid of tiles (GBUFFER_OVERVIEW, see Renderer::get_gbuffer_overview_tile_name)
+enum class Screen_Debug_Mode : GLuint
+{
+	NORMAL = 0,
+	INVERTED_COLORS,
+	PICKING_COLORS,
+	SOLID_COLOR,
+	GRID_OVERLAY,
+	GBUFFER_POSITION,
+	GBUFFER_NORMAL,
+	GBUFFER_ALBEDO,
+	GBUFFER_SPECULAR,
+	GBUFFER_SHININESS,
+	GBUFFER_DEPTH,
+	GBUFFER_OVERVIEW
+};
+
+// How a node is drawn (see Renderer::get_render_path): through the G-buffer of deferred shading, or forward, for the reason
+// given by the name
+enum class Render_Path
+{
+	DEFERRED = 0,
+	FORWARD_GIZMO,                 // a gizmo, drawn in wireframe with the color of its light
+	FORWARD_TRANSPARENT,           // drawn with an opacity below 1, blended with what is behind it
+	FORWARD_WITHOUT_GBUFFER_STAGE, // a material of the node has a shader without a G-buffer stage (or none that works)
+	FORWARD_TRANSLUCENT_TEXTURE    // a material of the node has a texture whose opacity is below 1 somewhere
+};
+
 class Renderer
 {
 public:
@@ -57,7 +87,7 @@ public:
 	// Struct that holds screen debug parameters to test screen-to-texture rendering (with default values)
 	struct Screen_Debug_Params
 	{
-		GLuint    debug_mode{ 0 };                    // 0: regular rendering, 1: solid color, 2: grid overlay, 3: inverted colors
+		GLuint    debug_mode{ 0 };                    // a Screen_Debug_Mode (0: regular rendering)
 		glm::vec3 solid_color{ 0.75f, 0.25f, 0.25f }; // solid color for debug mode 1
 		GLuint    grid_line_count{ 50 };              // number of lines for the grid overlay for debug mode 2
 		GLfloat   grid_line_thickness{ 1.50f };       // line thickness in pixels for the grid overlay for debug mode 2
@@ -82,17 +112,38 @@ public:
 	// of two, kept between MIN_SKYBOX_FACE_SIZE and MAX_SKYBOX_FACE_SIZE, and within max_size (the largest cube map that the
 	// driver supports; 0 or less for no such limit)
 	static GLuint get_skybox_face_size(GLint equirect_width, GLint max_size);
+	// Returns the name of a screen debug mode (see Screen_Debug_Mode), as a GUI lists it (e.g., "G-Buffer Normal"), or
+	// "Unknown" for a value that is not a mode
+	static const char* get_screen_debug_mode_name(GLuint mode);
+	// Returns true if the screen debug mode shows the G-buffer, so that the G-buffer pass runs while it is shown
+	static bool is_gbuffer_debug_mode(GLuint mode);
+	// Returns the name of a tile of the G-Buffer Overview, counted from the top-left tile, row by row, in a grid of
+	// GBUFFER_OVERVIEW_COLUMNS x GBUFFER_OVERVIEW_ROWS tiles (e.g., "Normal" for tile 2), or an empty string for an empty tile.
+	// The composite draws the images and an application draws the names over them, if it wants to
+	static const char* get_gbuffer_overview_tile_name(GLuint tile);
 
 	// Public Constants
 	// ----------------
 	// limits of the size of the faces of a skybox converted from an equirectangular image (see get_skybox_face_size)
 	static constexpr GLuint MIN_SKYBOX_FACE_SIZE{ 64 };
 	static constexpr GLuint MAX_SKYBOX_FACE_SIZE{ 4096 };
+	// number of screen debug modes (the values of Screen_Debug_Mode go from 0 to this number minus 1)
+	static constexpr GLuint SCREEN_DEBUG_MODE_COUNT{ 12 };
+	// color attachments of the G-buffer: the position, the normal, the albedo, and the specular color with the shininess, all
+	// in view space, as resources/shaders/include/gbuffer.glsl writes them
+	static constexpr GLuint GBUFFER_ATTACHMENT_COUNT{ 4 };
+	// grid of the tiles of the G-Buffer Overview (the final image, the five views of the attachments, and the depth)
+	static constexpr GLuint GBUFFER_OVERVIEW_COLUMNS{ 3 };
+	static constexpr GLuint GBUFFER_OVERVIEW_ROWS{ 3 };
 
 	// Public Methods
 	// --------------
 	virtual bool init() const = 0;
 	virtual void config_opengl() const;
+	// Prints the limits of the OpenGL context that the renderer relies on (the draw buffers and color attachments of the
+	// G-buffer, the texture units of a fragment shader), with a warning for each one below what the renderer needs. Returns
+	// true if none is below it. Call it once the context is current and OpenGL is loaded
+	bool check_opengl_limits() const;
 	// Creates a window with an OpenGL 4.5 core profile context and makes the context current.
 	// Returns true if successful, false otherwise (e.g., if OpenGL 4.5 is not supported)
 	virtual bool create_window(int width, int height, const char* title) = 0;
@@ -143,6 +194,21 @@ public:
 	// opacity below 1, the node's own if the material allows it (see Material::get_opacity). The transparent nodes are
 	// drawn after the opaque ones, from back to front, without writing their depth. A gizmo is never transparent
 	bool is_transparent(const Node& node) const;
+	// Returns how a node is drawn: through the G-buffer, if it is not a gizmo nor transparent and the shader of every material
+	// that draws it has a G-buffer stage that works and reads no opacity below 1 from the material's textures (the channels
+	// that the shader's descriptor gives as "opacity_channels"); forward otherwise, with the reason
+	Render_Path get_render_path(const Node& node) const;
+
+	// the G-buffer of deferred shading, which exists only while a G-buffer view is shown (see is_gbuffer_debug_mode): its
+	// width and height (0 without one), the memory of its attachments in bytes, and the distances from the camera, along its
+	// direction, to the nearest and the farthest point of the bounding boxes of the nodes drawn into it in the last frame
+	// (within the clip planes), which the position and depth views are scaled to
+	GLuint           get_gbuffer_width() const { return gbuffer_width; }
+	GLuint           get_gbuffer_height() const { return gbuffer_height; }
+	std::size_t      get_gbuffer_memory_size() const { return gbuffer_memory_size; }
+	const glm::vec2& get_gbuffer_visible_depths() const { return gbuffer_visible_depths; }
+	// number of nodes drawn into the G-buffer in the last frame (0 while no G-buffer view is shown)
+	std::size_t get_gbuffer_node_count() const { return gbuffer_node_count; }
 
 	// Setters
 	virtual void set_callback_functions() const = 0;
@@ -177,6 +243,16 @@ public:
 
 
 protected:
+	// Protected Types
+	// ---------------
+	// Program that draws the meshes of a material: its shader (forward, lit and blended into the main pass), or the G-buffer
+	// variant of its shader (written into the G-buffer, see Shader::get_gbuffer_variant)
+	enum class Draw_Stage
+	{
+		FORWARD,
+		GBUFFER
+	};
+
 	// Protected Attributes
 	// --------------------
 	Render_Pass* main_render_pass;
@@ -214,6 +290,20 @@ protected:
 	GLuint                  light_ssbo{ 0 };
 	std::size_t             light_count_last_frame{ 0 };
 
+	// G-buffer of deferred shading (see GBUFFER_ATTACHMENT_COUNT), created only while a G-buffer view is shown and released
+	// afterwards, with the size of the scene viewport, the memory of its attachments, and whether its framebuffer is complete
+	std::unique_ptr<Render_Pass> gbuffer_render_pass;
+	GLuint                       gbuffer_width{ 0 }, gbuffer_height{ 0 };
+	std::size_t                  gbuffer_memory_size{ 0 };
+	bool                         is_gbuffer_complete{ false };
+	glm::vec2                    gbuffer_visible_depths{ 0.0f }; // see get_gbuffer_visible_depths
+	std::size_t                  gbuffer_node_count{ 0 };        // nodes drawn into the G-buffer in the last frame
+	// screen debug mode of the previous frame, so that a change is reported once
+	GLuint last_debug_mode{ 0 };
+	// texture unit of the first G-buffer attachment in the composite, after the units of the screen, the outline mask, and
+	// the two depth textures (0 to 3); the depth of the G-buffer follows its color attachments
+	static constexpr GLuint GBUFFER_FIRST_COMPOSITE_UNIT{ 4 };
+
 	// fraction of its distance by which the selected object must be in front of the scene behind its outline for the outline to be
 	// drawn there (the depths are compared as distances, so the same fraction holds near and far from the camera)
 	static constexpr GLfloat OUTLINE_RELATIVE_DEPTH_BIAS{ 0.001f };
@@ -246,15 +336,15 @@ protected:
 	// Protected Methods
 	// -----------------
 	// Renders a single node (i.e., only its own meshes if it has any, without rendering its children)
-	// with the appropriate shader program
-	void render_node(const std::shared_ptr<Node>& node);
+	// with the appropriate shader program (in the G-buffer stage, only the meshes of a node that is not a gizmo)
+	void render_node(const std::shared_ptr<Node>& node, Draw_Stage stage = Draw_Stage::FORWARD);
 
-	// Uses the shader of the material, and sets the material parameters and textures, the parameters that the node
-	// overrides and the material allows, and the node's world model matrix. Returns the shader, or nullptr if the
-	// material has no shader
-	std::shared_ptr<Shader> bind_material(const Material& material, const Node& node) const;
-	// Draws the meshes of a node (if any), each one with its material
-	void draw_model_meshes(const Node& node) const;
+	// Uses the program of the material for the stage (its shader, or the G-buffer variant of its shader), and sets the
+	// material parameters and textures, the parameters that the node overrides and the material allows, the node's world
+	// model matrix, and, forward, the environment map. Returns the program, or nullptr if the material has none for the stage
+	const Shader* bind_material(const Material& material, const Node& node, Draw_Stage stage = Draw_Stage::FORWARD) const;
+	// Draws the meshes of a node (if any), each one with its material, with the program of the stage
+	void draw_model_meshes(const Node& node, Draw_Stage stage = Draw_Stage::FORWARD) const;
 	// Binds the environment map of a material for a node (the skybox, or the node's dynamic cubemap) to the
 	// ENVIRONMENT_MAP_UNIT texture unit, as the cubemap u_environment_map of the shader (which must be in use)
 	void bind_environment_map(const Material& material, const Node& node, const Shader& shader) const;
@@ -262,8 +352,18 @@ protected:
 	// Renders the opaque nodes: the nodes that share a geometry and a material that supports instancing (with a
 	// single mesh, single-sided, and without overrides that the material allows other than the color and the opacity,
 	// which each instance carries) are drawn with one instanced draw call per geometry and material, and the other
-	// nodes one by one
-	void render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes);
+	// nodes one by one, with the programs of the stage (the instancing counts are those of the forward stage)
+	void render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes, Draw_Stage stage = Draw_Stage::FORWARD);
+
+	// Creates the G-buffer while a G-buffer view is shown (or recreates it when the scene viewport changes size) and releases
+	// it otherwise, and reports a change of the screen debug mode
+	void ensure_gbuffer_render_pass();
+	// Releases the OpenGL objects of the G-buffer (if any)
+	void release_gbuffer_render_pass();
+	// Draws the given nodes (those whose render path is Render_Path::DEFERRED) into the G-buffer, with the G-buffer variants
+	// of their shaders and without blending, and computes the depths that the views are scaled to (get_gbuffer_visible_depths).
+	// The main pass is bound again afterwards
+	void render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nodes, const glm::mat4& view);
 
 	// Uploads the lights of the scene to the light buffer (in world space, sorted by type), and binds it
 	void upload_lights();
