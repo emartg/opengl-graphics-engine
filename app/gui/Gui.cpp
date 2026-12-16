@@ -865,8 +865,42 @@ void GUI::draw_debug_window()
 			"Instanced Objects: %zu (%zu draw calls)",
 			renderer->get_instanced_node_count(),
 			renderer->get_instanced_draw_call_count());
-		// display the number of lights in the light buffer
-		ImGui::TextWrapped("Lights: %zu", renderer->get_light_count());
+		// display how the drawn objects are drawn: through the G-buffer of deferred shading, or forward, by reason (the objects that
+		// the G-buffer can draw are drawn forward while deferred shading is off)
+		const bool is_deferred_shading_enabled = renderer->get_is_deferred_shading_enabled();
+		ImGui::TextWrapped(
+			"%s: %zu%s",
+			is_deferred_shading_enabled ? "Objects Through the G-Buffer" : "Objects That the G-Buffer Can Draw",
+			renderer->get_render_path_node_count(Render_Path::DEFERRED),
+			is_deferred_shading_enabled ? "" : " (drawn forward: deferred shading is off)");
+		ImGui::TextWrapped(
+			"Forward Objects: %zu transparent, %zu with a shader without a G-buffer stage, %zu with a translucent texture, %zu light "
+			"gizmos",
+			renderer->get_render_path_node_count(Render_Path::FORWARD_TRANSPARENT),
+			renderer->get_render_path_node_count(Render_Path::FORWARD_WITHOUT_GBUFFER_STAGE),
+			renderer->get_render_path_node_count(Render_Path::FORWARD_TRANSLUCENT_TEXTURE),
+			renderer->get_render_path_node_count(Render_Path::FORWARD_GIZMO));
+		// display the G-buffer, which exists only while deferred shading is on or a G-buffer view is shown
+		if (renderer->get_gbuffer_width() > 0)
+			ImGui::TextWrapped(
+				"G-Buffer: %u x %u, %.1f MB (%s)",
+				renderer->get_gbuffer_width(),
+				renderer->get_gbuffer_height(),
+				renderer->get_gbuffer_memory_size() / (1024.0 * 1024.0),
+				Renderer::get_gbuffer_formats());
+		else
+			ImGui::TextWrapped("G-Buffer: none (only with deferred shading or a G-buffer view)");
+
+		// display the number of lights in the light buffer, and the isolated light (if any), found by its identifier
+		const auto& light_nodes    = Core::get_instance()->get_node_manager()->get_nodes(Node_Type::LIGHT);
+		const auto  isolated_light = std::find_if(light_nodes.begin(), light_nodes.end(), [&renderer](const std::shared_ptr<Node>& node) {
+			return node && node->get_id() == renderer->get_isolated_light_id();
+		});
+		const bool  has_isolated_light = renderer->get_isolated_light_id() != 0 && isolated_light != light_nodes.end();
+		if (has_isolated_light)
+			ImGui::TextWrapped("Lights: %zu (only %s)", renderer->get_light_count(), (*isolated_light)->get_name().c_str());
+		else
+			ImGui::TextWrapped("Lights: %zu", renderer->get_light_count());
 
 		// display the screen texture debug mode currently in use and the values of its parameters
 		ImGui::TextWrapped("Screen Texture Debug Mode: %s", debug_modes[debug_mode_idx].c_str());
@@ -929,18 +963,18 @@ void GUI::draw_debug_window()
 								renderer->get_gbuffer_visible_depths().x,
 								renderer->get_gbuffer_visible_depths().y);
 							break;
+						case Screen_Debug_Mode::RENDER_PATH:
+							ImGui::TextWrapped(
+								" The final image tinted by the path that drew each pixel: green through the G-buffer (forward while "
+								"deferred shading is off), orange forward, blue nothing (the sky or the clear color); a transparent "
+								"object shows the path of what is behind it");
+							break;
 						default: ImGui::TextWrapped(" The final image and every view of the G-buffer"); break;
 					}
 					if (debug_mode_idx == static_cast<int>(Screen_Debug_Mode::GBUFFER_DEPTH))
 						ImGui::TextWrapped(" White: no object drawn through the G-buffer (the far plane)");
-					else
+					else if (debug_mode_idx != static_cast<int>(Screen_Debug_Mode::RENDER_PATH))
 						ImGui::TextWrapped(" Black: no object drawn through the G-buffer");
-					ImGui::TextWrapped(
-						" G-Buffer: %u x %u, %.1f MB",
-						renderer->get_gbuffer_width(),
-						renderer->get_gbuffer_height(),
-						renderer->get_gbuffer_memory_size() / (1024.0 * 1024.0));
-					ImGui::TextWrapped(" Objects in the G-Buffer: %zu", renderer->get_gbuffer_node_count());
 				}
 				else
 					std::cerr << "[ERROR::GUI::draw_debug_window] Unknown screen texture debug mode index: " << debug_mode_idx << std::endl;
@@ -963,6 +997,41 @@ void GUI::draw_debug_window()
 		bool is_instancing_enabled = renderer->get_is_instancing_enabled();
 		if (ImGui::Checkbox("Instancing", &is_instancing_enabled))
 			renderer->set_is_instancing_enabled(is_instancing_enabled);
+
+		// toggle deferred shading (e.g., to compare the image and the frame time of both paths)
+		bool is_deferred_shading_checked = is_deferred_shading_enabled;
+		if (ImGui::Checkbox("Deferred Shading", &is_deferred_shading_checked))
+			renderer->set_is_deferred_shading_enabled(is_deferred_shading_checked);
+		ImGui::SetItemTooltip(
+			"The opaque objects whose shaders have a G-buffer stage are drawn into the G-buffer and lit once per pixel; the others "
+			"are drawn forward");
+
+		// the light that alone lights the frame, in both paths (to follow the lighting light by light), or every light
+		ImGui::Text("Light Isolation");
+		ImGui::SameLine(); // keep the combo box on the same line as the label
+		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+		if (ImGui::BeginCombo("##LightIsolation", has_isolated_light ? (*isolated_light)->get_name().c_str() : "All Lights"))
+		{
+			if (ImGui::Selectable("All Lights", !has_isolated_light))
+				renderer->set_isolated_light_id(0);
+			for (const auto& node : light_nodes)
+			{
+				if (!node)
+					continue;
+				ImGui::PushID(static_cast<int>(node->get_id())); // two lights can have the same name
+				const bool is_selected = has_isolated_light && node == *isolated_light;
+				if (ImGui::Selectable(node->get_name().c_str(), is_selected))
+					renderer->set_isolated_light_id(node->get_id());
+				if (is_selected)
+					ImGui::SetItemDefaultFocus();
+				ImGui::PopID();
+			}
+			ImGui::EndCombo();
+		}
+
+		// print the passes of the next frame and the path of each drawn object in the console
+		if (ImGui::Button("Log Frame Breakdown", ImVec2{ ImGui::GetContentRegionAvail().x, BUTTON_HEIGHT }))
+			renderer->request_frame_breakdown();
 
 		ImGui::Text("Screen Texture Debug Mode");
 		ImGui::SameLine(); // keep the combo box on the same line as the label

@@ -7,7 +7,8 @@ struct Screen_Debug_Params
 	int debug_mode;				// current debug mode (0 = normal, 1 = inverted colors,
 								//					   2 = picking colors, 3 = solid color, 4 = grid overlay,
 								//					   5 to 10 = a view of the G-buffer: position, normal, albedo,
-								//					   specular, shininess, and depth, 11 = G-buffer overview)
+								//					   specular, shininess, and depth, 11 = G-buffer overview,
+								//					   12 = render path)
 	vec3 solid_color;			// color to use when the debug mode is 1
 	int grid_line_count;		// number of lines in the grid overlay when the debug mode is 2
 	float grid_line_thickness;	// thickness of the lines in the grid overlay when the debug mode is 2
@@ -72,6 +73,13 @@ const vec3 EMPTY_TILE_COLOR = vec3(0.12);
 const vec3 TILE_LINE_COLOR = vec3(0.5);
 // highest shininess of the shininess view (white), which shows log2(1 + shininess) / log2(1 + MAX_VIEW_SHININESS)
 const float MAX_VIEW_SHININESS = 2047.0;
+// the Render Path view: the final image in grey, tinted by the path that drew each pixel (through the G-buffer, forward, or
+// nothing but the sky or the clear color), with a little of the grey kept in the dark parts so that the shapes stay visible
+const int RENDER_PATH_MODE = 12;
+const vec3 DEFERRED_PATH_COLOR = vec3(0.2, 0.9, 0.3);
+const vec3 FORWARD_PATH_COLOR = vec3(1.0, 0.55, 0.1);
+const vec3 NO_SURFACE_PATH_COLOR = vec3(0.3, 0.5, 1.0);
+const float RENDER_PATH_MIN_BRIGHTNESS = 0.3;
 
 // Returns the color of a view of the G-buffer (0: position, 1: normal, 2: albedo, 3: specular, 4: shininess, 5: depth) at the
 // given texture coordinates
@@ -79,6 +87,9 @@ vec3 gbuffer_view(int view, vec2 uv);
 
 // Returns the color of the G-buffer overview at the given texture coordinates of the scene viewport
 vec3 gbuffer_overview(vec2 uv);
+
+// Returns the color of the Render Path view at the given texture coordinates of the scene viewport
+vec3 render_path_view(vec2 uv);
 
 // Creates a grid overlay on the UV coordinates with the screen size and specified parameters
 vec3 grid(vec2 uv, int grid_line_count, float grid_line_thickness, vec3 grid_bg_color, vec3 grid_line_color);
@@ -155,6 +166,10 @@ void main()
 	else if (u_screen_debug_params.debug_mode == GBUFFER_OVERVIEW_MODE)
 	{ // the G-buffer overview: the final image and every view of the G-buffer, side by side
 		base_color = vec4(gbuffer_overview(v_tex_coords), 1.0);
+	}
+	else if (u_screen_debug_params.debug_mode == RENDER_PATH_MODE)
+	{ // the final image tinted by the path that drew each pixel
+		base_color = vec4(render_path_view(v_tex_coords), 1.0);
 	}
 	else
 	{ // unrecognized debug_mode: default to black solid color
@@ -346,6 +361,25 @@ vec3 gbuffer_overview(vec2 uv)
 	if (tile <= GBUFFER_VIEW_COUNT)
 		return gbuffer_view(tile - 1, tile_uv);
 	return EMPTY_TILE_COLOR;
+}
+
+vec3 render_path_view(vec2 uv)
+{
+	// the depth of the frame and the depth of the G-buffer, which holds the surfaces of the objects that it can draw (copied into
+	// the frame with deferred shading, or drawn after the frame without it): a surface drawn through the G-buffer has the same
+	// depth in both (within the precision of the depth textures), a forward object in front of it a smaller depth in the frame,
+	// and the sky or the clear color the far plane; transparent objects write no depth, so the path of what is behind them shows
+	float scene_depth	= texture(u_scene_depth_texture, uv).r;
+	float gbuffer_depth	= texture(u_gbuffer_depth, uv).r;
+	vec3 tint			= DEFERRED_PATH_COLOR;
+	if (scene_depth >= 1.0)
+		tint = NO_SURFACE_PATH_COLOR;
+	else if (scene_depth + MIN_DEPTH_STEPS * DEPTH_STEP < gbuffer_depth)
+		tint = FORWARD_PATH_COLOR;
+
+	// the brightness of the final image (as perceived), which shades the tint
+	float brightness = dot(texture(u_screen_texture, uv).rgb, vec3(0.299, 0.587, 0.114));
+	return tint * mix(RENDER_PATH_MIN_BRIGHTNESS, 1.0, clamp(brightness, 0.0, 1.0));
 }
 
 float sample_mask(vec2 uv)

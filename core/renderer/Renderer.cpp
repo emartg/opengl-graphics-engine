@@ -87,15 +87,16 @@ const char* Renderer::get_screen_debug_mode_name(GLuint mode)
 	// the names in the order of Screen_Debug_Mode
 	static constexpr const char* NAMES[SCREEN_DEBUG_MODE_COUNT]{
 		"Normal",          "Inverted Colors", "Picking Colors",    "Solid Color",        "Grid Overlay",   "G-Buffer Position",
-		"G-Buffer Normal", "G-Buffer Albedo", "G-Buffer Specular", "G-Buffer Shininess", "G-Buffer Depth", "G-Buffer Overview"
+		"G-Buffer Normal", "G-Buffer Albedo", "G-Buffer Specular", "G-Buffer Shininess", "G-Buffer Depth", "G-Buffer Overview",
+		"Render Path"
 	};
 	return mode < SCREEN_DEBUG_MODE_COUNT ? NAMES[mode] : "Unknown";
 }
 
 bool Renderer::is_gbuffer_debug_mode(GLuint mode)
 {
-	return mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) &&
-		mode <= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_OVERVIEW);
+	// the views of the G-buffer, and the Render Path view, which compares the depth of the G-buffer with the depth of the frame
+	return mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) && mode <= static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH);
 }
 
 const char* Renderer::get_gbuffer_overview_tile_name(GLuint tile)
@@ -103,6 +104,24 @@ const char* Renderer::get_gbuffer_overview_tile_name(GLuint tile)
 	// the tiles row by row, as screen_quad.frag.glsl draws them (the last two are empty)
 	static constexpr const char* NAMES[]{ "Final Image", "Position", "Normal", "Albedo", "Specular", "Shininess", "Depth" };
 	return tile < std::size(NAMES) ? NAMES[tile] : "";
+}
+
+const char* Renderer::get_render_path_name(Render_Path path)
+{
+	// the descriptions in the order of Render_Path
+	static constexpr const char* NAMES[RENDER_PATH_COUNT]{ "through the G-buffer",
+														   "forward, a light gizmo",
+														   "forward, transparent",
+														   "forward, its shader has no G-buffer stage",
+														   "forward, a texture of its material has an opacity below 1" };
+	const auto                   index = static_cast<std::size_t>(path);
+	return index < RENDER_PATH_COUNT ? NAMES[index] : "unknown";
+}
+
+const char* Renderer::get_gbuffer_formats()
+{
+	// as ensure_gbuffer_render_pass creates the attachments, in the order that resources/shaders/include/gbuffer.glsl writes them
+	return "RGBA32F (position), RGBA16F (normal), RGBA8 (albedo), RGBA16F (specular and shininess), 24-bit depth";
 }
 
 // Public Methods
@@ -262,6 +281,7 @@ bool Renderer::set_shaders(const Shader_Library& shader_library)
 		{ "Picking Shader", &picking_shader },
 		{ "Skybox Shader", &skybox_shader },
 		{ "Equirectangular to Cubemap Shader", &equirect_to_cubemap_shader },
+		{ "Deferred Lighting Shader", &deferred_lighting_shader },
 	};
 
 	bool has_all_shaders = true;
@@ -275,6 +295,53 @@ bool Renderer::set_shaders(const Shader_Library& shader_library)
 		}
 	}
 	return has_all_shaders;
+}
+
+std::size_t Renderer::get_render_path_node_count(Render_Path path) const
+{
+	const auto index = static_cast<std::size_t>(path);
+	return index < RENDER_PATH_COUNT ? render_path_node_counts[index] : 0;
+}
+
+void Renderer::set_is_deferred_shading_enabled(bool is_enabled)
+{
+	if (is_enabled == is_deferred_shading_enabled)
+		return; // reported only when it changes
+	is_deferred_shading_enabled = is_enabled;
+	if (is_enabled)
+		std::cout << "[INFO::RENDERER::set_is_deferred_shading_enabled] Deferred shading on: the opaque objects whose shaders have a "
+					 "G-buffer stage are drawn into the G-buffer and lit once per pixel, the other objects forward"
+				  << std::endl;
+	else
+		std::cout << "[INFO::RENDERER::set_is_deferred_shading_enabled] Deferred shading off: every object is drawn forward" << std::endl;
+}
+
+void Renderer::set_isolated_light_id(std::uint32_t light_id)
+{
+	if (light_id == isolated_light_id)
+		return; // reported only when it changes
+	if (light_id == 0)
+	{
+		isolated_light_id = 0;
+		std::cout << "[INFO::RENDERER::set_isolated_light_id] Light isolation off: every light lights the frame" << std::endl;
+		return;
+	}
+
+	// the light must be one of the scene (its name is given in the message)
+	auto core = Core::get_instance();
+	for (const auto& node : core->get_node_manager()->get_nodes(Node_Type::LIGHT))
+	{
+		if (node && node->get_id() == light_id)
+		{
+			isolated_light_id = light_id;
+			std::cout << "[INFO::RENDERER::set_isolated_light_id] Light isolation: only the light '" << node->get_name()
+					  << "' lights the frame" << std::endl;
+			return;
+		}
+	}
+	isolated_light_id = 0;
+	std::cerr << "[WARNING::RENDERER::set_isolated_light_id] No light of the scene has the identifier " << light_id
+			  << ", so every light lights the frame" << std::endl;
 }
 
 void Renderer::frame_start_config()
@@ -334,7 +401,8 @@ void Renderer::render_scene()
 	auto& camera        = scene_manager->get_camera();
 
 	// ensure camera and shaders are valid before proceeding
-	if (!camera || !single_albedo_shader || !screen_quad_shader || !picking_shader || !skybox_shader || !equirect_to_cubemap_shader)
+	if (!camera || !single_albedo_shader || !screen_quad_shader || !picking_shader || !skybox_shader || !equirect_to_cubemap_shader ||
+		!deferred_lighting_shader)
 	{ // if any of them are null, print an error message and return
 		std::cerr << "[ERROR::RENDERER::render_scene] Camera or shaders aren't set up correctly" << std::endl;
 		return;
@@ -414,16 +482,29 @@ void Renderer::render_scene()
 		culled_node_count = drawable_node_count - drawable_nodes.size();
 	}
 
-	// separate all drawable nodes into opaque and transparent lists for correct rendering order
-	std::vector<std::shared_ptr<Node>> opaque_nodes, transparent_nodes;
+	// separate all drawable nodes into opaque and transparent lists for correct rendering order, by their render path (see
+	// get_render_path), which is counted for each node; while there is a G-buffer, the opaque nodes are also separated into
+	// those that the G-buffer can draw and the others (the order of the nodes is kept in every list)
+	const bool                         has_gbuffer = gbuffer_render_pass && is_gbuffer_complete;
+	std::vector<Render_Path>           paths;
+	std::vector<std::shared_ptr<Node>> opaque_nodes, transparent_nodes, deferred_nodes, forward_opaque_nodes;
+	paths.reserve(drawable_nodes.size());
 	opaque_nodes.reserve(drawable_nodes.size());
 	transparent_nodes.reserve(drawable_nodes.size());
+	render_path_node_counts.fill(0);
 	for (const auto& node : drawable_nodes)
 	{
-		if (is_transparent(*node)) // a node drawn with an opacity below 1
+		const Render_Path path = get_render_path(*node);
+		paths.push_back(path);
+		++render_path_node_counts[static_cast<std::size_t>(path)];
+		if (path == Render_Path::FORWARD_TRANSPARENT) // a node drawn with an opacity below 1
 			transparent_nodes.push_back(node);
 		else // otherwise, consider it opaque
+		{
 			opaque_nodes.push_back(node);
+			if (has_gbuffer)
+				(path == Render_Path::DEFERRED ? deferred_nodes : forward_opaque_nodes).push_back(node);
+		}
 	}
 
 	// sort transparent nodes back-to-front based on their distance to the camera for correct blending
@@ -435,13 +516,28 @@ void Renderer::render_scene()
 		return dist_a > dist_b; // sort in descending order (back-to-front)
 	});
 
-	// opaque pass: render all opaque geometry first to ensure correct depth testing and early z-culling
-	render_opaque_nodes(opaque_nodes);
+	// opaque pass: render all opaque geometry first to ensure correct depth testing and early z-culling. With deferred shading,
+	// the nodes that the G-buffer can draw are drawn into it and lit once per pixel, the depth of the G-buffer is copied into the
+	// main pass, and the other opaque nodes are drawn forward against it; otherwise, every opaque node is drawn forward
+	const bool        is_deferred = is_deferred_shading_enabled && has_gbuffer;
+	Instancing_Counts gbuffer_counts{}, forward_counts{};
+	gbuffer_node_count = 0;
+	if (is_deferred)
+	{
+		gbuffer_counts = render_gbuffer_pass(deferred_nodes, view);
+		render_deferred_lighting_pass(view);
+		forward_counts = render_opaque_nodes(forward_opaque_nodes);
+	}
+	else
+		forward_counts = render_opaque_nodes(opaque_nodes);
+	instanced_node_count      = gbuffer_counts.node_count + forward_counts.node_count;
+	instanced_draw_call_count = gbuffer_counts.draw_call_count + forward_counts.draw_call_count;
 
 	// skybox pass: render the skybox after opaque geometry, but before transparent geometry rendering
 	// (this ensures the skybox is rendered behind all opaque geometry, but does not interfere with
 	// transparent geometry rendering, which may require depth sorting and blending with the skybox)
 	auto& skybox_texture = scene_manager->get_skybox();
+	bool  has_skybox{ false }; // whether the skybox was drawn (for the frame breakdown)
 	if (skybox_texture)
 	{ // if a skybox texture is set, proceed to render the skybox
 		// perform (or retry) HDR to cubemap conversion if needed
@@ -455,6 +551,7 @@ void Renderer::render_scene()
 			if (!skybox_vao)
 				init_skybox_cube(); // initialize the skybox cube if not done yet
 			render_skybox_cube(skybox_texture, view, projection);
+			has_skybox = true;
 		}
 		else if (skybox_texture && skybox_texture->get_texture_type() == Texture_Type::HDR_EQUIRECTANGULAR)
 		{ // if the skybox is still HDR, print a warning message but continue rendering
@@ -481,7 +578,8 @@ void Renderer::render_scene()
 	// set rendering mode to wireframe for light gizmos
 	glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
-	// iterate over the vector of lights and render their gizmo children (if any)
+	// iterate over the vector of lights and render their gizmo children (if any), counting them
+	std::size_t gizmo_count{ 0 };
 	for (const auto& node : lights)
 	{
 		// dynamically cast the node to a Light object
@@ -507,6 +605,7 @@ void Renderer::render_scene()
 			single_albedo_shader->set_vec3("u_albedo", light->get_diffuse());
 
 			gizmo->draw(); // draw the light gizmo
+			++gizmo_count;
 
 			// for directional lights, also render the direction line as part of the gizmo
 			if (light->get_light_type() == Light_Type::DIRECTIONAL_LIGHT)
@@ -535,21 +634,23 @@ void Renderer::render_scene()
 
 	// re-enable face culling after rendering the light gizmos
 	glEnable(GL_CULL_FACE);
+	render_path_node_counts[static_cast<std::size_t>(Render_Path::FORWARD_GIZMO)] += gizmo_count;
 
-	// G-buffer pass (only while a G-buffer view is shown, see ensure_gbuffer_render_pass): the opaque nodes whose render path
-	// is deferred are drawn into the G-buffer, after the frame, which they do not change
-	gbuffer_node_count = 0;
-	if (gbuffer_render_pass && is_gbuffer_complete)
-	{
-		std::vector<std::shared_ptr<Node>> deferred_nodes;
-		for (const auto& node : opaque_nodes)
-			if (get_render_path(*node) == Render_Path::DEFERRED)
-				deferred_nodes.push_back(node);
+	// G-buffer pass of the G-buffer views while deferred shading is off (the G-buffer exists then only for a view, see
+	// ensure_gbuffer_render_pass): the nodes that deferred shading would draw into the G-buffer are drawn into it after the frame,
+	// which they do not change
+	if (!is_deferred && has_gbuffer)
 		render_gbuffer_pass(deferred_nodes, view);
-	}
 
 	// after the scene is rendered offscreen, composite to the default framebuffer
 	composite_to_screen();
+
+	// the frame breakdown asked for (once)
+	if (is_frame_breakdown_requested)
+	{
+		is_frame_breakdown_requested = false;
+		print_frame_breakdown(drawable_nodes, paths, is_deferred, gbuffer_counts, forward_counts, gizmo_count, has_skybox);
+	}
 
 	//// stop measuring time for performance profiling
 	// auto end_time{ std::chrono::high_resolution_clock::now() };
@@ -795,13 +896,25 @@ void Renderer::upload_lights()
 	constexpr float POINT_LIGHT{ 1.0f };
 	constexpr float SPOTLIGHT{ 2.0f };
 
+	// with a light isolated, only that light is uploaded (see set_isolated_light_id); a light that no longer exists (e.g., it was
+	// deleted) gives the frame back to every light
+	const auto& light_nodes = Core::get_instance()->get_node_manager()->get_nodes(Node_Type::LIGHT);
+	if (isolated_light_id != 0 && std::none_of(light_nodes.begin(), light_nodes.end(), [this](const std::shared_ptr<Node>& node) {
+			return node && node->get_id() == isolated_light_id;
+		}))
+	{
+		isolated_light_id = 0;
+		std::cout << "[INFO::RENDERER::upload_lights] The isolated light is no longer in the scene, so every light lights the frame"
+				  << std::endl;
+	}
+
 	// gather the lights sorted by type (directional lights, point lights, and spotlights, in their order within the
 	// scene), so that the shaders accumulate their contributions in the same order as before
 	std::vector<Light_Data> directional_lights, point_lights, spotlights;
-	for (const auto& node : Core::get_instance()->get_node_manager()->get_nodes(Node_Type::LIGHT))
+	for (const auto& node : light_nodes)
 	{
 		auto light = dynamic_cast<Light*>(node.get());
-		if (!light)
+		if (!light || (isolated_light_id != 0 && light->get_id() != isolated_light_id))
 			continue;
 
 		switch (light->get_light_type())
@@ -876,9 +989,9 @@ void Renderer::upload_lights()
 	light_count_last_frame = static_cast<std::size_t>(light_count);
 }
 
-void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes, Draw_Stage stage)
+Renderer::Instancing_Counts Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes, Draw_Stage stage)
 {
-	// the counts of this call (those of the forward stage are the ones shown, see get_instanced_node_count)
+	// the counts of this call (render_scene adds those of the passes that draw the frame, see get_instanced_node_count)
 	std::size_t node_count{ 0 }, draw_call_count{ 0 };
 
 	// per-instance data of a node drawn with instancing (read by the material's shader as vertex attributes)
@@ -994,11 +1107,7 @@ void Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nod
 		++draw_call_count;
 	}
 
-	if (stage == Draw_Stage::FORWARD)
-	{
-		instanced_node_count      = node_count;
-		instanced_draw_call_count = draw_call_count;
-	}
+	return Instancing_Counts{ node_count, draw_call_count };
 }
 
 void Renderer::ensure_offscren_render_pass()
@@ -1056,13 +1165,15 @@ void Renderer::ensure_gbuffer_render_pass()
 		last_debug_mode = mode;
 	}
 
-	// without a G-buffer view, the G-buffer is not drawn, so its memory is given back
-	if (!is_gbuffer_debug_mode(mode))
+	// without deferred shading or a G-buffer view, the G-buffer is not drawn, so its memory is given back
+	if (!is_deferred_shading_enabled && !is_gbuffer_debug_mode(mode))
 	{
 		if (gbuffer_render_pass)
 		{
 			release_gbuffer_render_pass();
-			std::cout << "[INFO::RENDERER::ensure_gbuffer_render_pass] G-buffer released (no G-buffer view is shown)" << std::endl;
+			std::cout << "[INFO::RENDERER::ensure_gbuffer_render_pass] G-buffer released (neither deferred shading nor a G-buffer view "
+						 "uses it)"
+					  << std::endl;
 		}
 		return;
 	}
@@ -1094,18 +1205,17 @@ void Renderer::ensure_gbuffer_render_pass()
 	gbuffer_memory_size = gbuffer_render_pass->get_memory_size();
 
 	if (!is_gbuffer_complete)
-	{ // the pass reported the incomplete framebuffer; the views show nothing until the size changes
+	{ // the pass reported the incomplete framebuffer; until the size changes, the frame is drawn forward and the views show nothing
 		std::cerr << "[ERROR::RENDERER::ensure_gbuffer_render_pass] The G-buffer of " << gbuffer_width << " x " << gbuffer_height
-				  << " cannot be drawn into, so the G-buffer views show nothing" << std::endl;
+				  << " cannot be drawn into, so every object is drawn forward and the G-buffer views show nothing" << std::endl;
 		return;
 	}
 	// the memory as OpenGL reports the sizes of the components (a stream of its own, so that the format of std::cout is kept)
 	std::ostringstream memory;
 	memory << std::fixed << std::setprecision(1) << gbuffer_memory_size / (1024.0 * 1024.0) << " MB (" << std::setprecision(0)
 		   << gbuffer_memory_size / (static_cast<double>(gbuffer_width) * gbuffer_height) << " bytes per pixel)";
-	std::cout << "[INFO::RENDERER::ensure_gbuffer_render_pass] G-buffer created: " << gbuffer_width << " x " << gbuffer_height
-			  << ", attachments RGBA32F (position), RGBA16F (normal), RGBA8 (albedo), RGBA16F (specular and shininess), and a "
-			  << "24-bit depth texture; " << memory.str() << std::endl;
+	std::cout << "[INFO::RENDERER::ensure_gbuffer_render_pass] G-buffer created: " << gbuffer_width << " x " << gbuffer_height << ", "
+			  << get_gbuffer_formats() << "; " << memory.str() << std::endl;
 }
 
 void Renderer::release_gbuffer_render_pass()
@@ -1121,7 +1231,7 @@ void Renderer::release_gbuffer_render_pass()
 	gbuffer_node_count             = 0;
 }
 
-void Renderer::render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nodes, const glm::mat4& view)
+Renderer::Instancing_Counts Renderer::render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nodes, const glm::mat4& view)
 {
 	// clear every attachment to zero (a position with a w of 0 tells that no surface was written there) and the depth to the far
 	// plane, without changing the clear color of the frame
@@ -1136,7 +1246,7 @@ void Renderer::render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nod
 	// e.g., is 0)
 	const GLboolean was_blending = glIsEnabled(GL_BLEND);
 	glDisable(GL_BLEND);
-	render_opaque_nodes(nodes, Draw_Stage::GBUFFER);
+	const Instancing_Counts counts = render_opaque_nodes(nodes, Draw_Stage::GBUFFER);
 	if (was_blending)
 		glEnable(GL_BLEND);
 	gbuffer_node_count = nodes.size();
@@ -1174,6 +1284,135 @@ void Renderer::render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nod
 
 	// the frame goes on in the main pass
 	main_render_pass->bind();
+	return counts;
+}
+
+void Renderer::render_deferred_lighting_pass(const glm::mat4& view)
+{
+	// the screen quad covers the main pass (bound again by render_gbuffer_pass), without the depth test (the quad would write its
+	// own depth, and the depth of the G-buffer is copied below) and without blending (the surfaces of the G-buffer are opaque); the
+	// shader discards the pixels without a surface, which keep the clear color for the passes that follow
+	const GLboolean was_blending = glIsEnabled(GL_BLEND);
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+	// the attachments of the G-buffer on the first texture units, as include/gbuffer.glsl writes them, and the view matrix, which
+	// takes the lights to view space
+	const char* const samplers[GBUFFER_ATTACHMENT_COUNT]{ "u_gbuffer_position",
+														  "u_gbuffer_normal",
+														  "u_gbuffer_albedo",
+														  "u_gbuffer_specular" };
+	deferred_lighting_shader->use();
+	deferred_lighting_shader->set_mat4("u_view", view);
+	for (GLuint index = 0; index < GBUFFER_ATTACHMENT_COUNT; ++index)
+	{
+		glActiveTexture(GL_TEXTURE0 + index);
+		glBindTexture(GL_TEXTURE_2D, gbuffer_render_pass->get_texture_id(index));
+		deferred_lighting_shader->set_int(samplers[index], static_cast<GLint>(index));
+	}
+	glBindVertexArray(screen_quad_vao);
+	glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+	glBindVertexArray(0);
+
+	// unbind the attachments, so that the next G-buffer pass does not draw into textures that are still bound for sampling (the
+	// last one unbound is unit 0, which stays active)
+	for (GLuint index = GBUFFER_ATTACHMENT_COUNT; index-- > 0;)
+	{
+		glActiveTexture(GL_TEXTURE0 + index);
+		glBindTexture(GL_TEXTURE_2D, 0);
+	}
+	glEnable(GL_DEPTH_TEST);
+	if (was_blending)
+		glEnable(GL_BLEND);
+
+	// copy the depth of the G-buffer into the main pass (both have the size of the scene viewport and the same depth format, as
+	// a copy requires), so that the forward nodes, the skybox, the transparent nodes, and the gizmos are hidden by the surfaces
+	// of the G-buffer, and the outline and the picking of a GUI read the depth of the whole frame
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, gbuffer_render_pass->get_fbo_id());
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, main_render_pass->get_fbo_id());
+	const GLint width{ static_cast<GLint>(gbuffer_width) }, height{ static_cast<GLint>(gbuffer_height) };
+	glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+
+	// the frame goes on in the main pass
+	main_render_pass->bind();
+}
+
+void Renderer::print_frame_breakdown(
+	const std::vector<std::shared_ptr<Node>>& nodes,
+	const std::vector<Render_Path>&           paths,
+	bool                                      is_deferred,
+	const Instancing_Counts&                  gbuffer_counts,
+	const Instancing_Counts&                  forward_counts,
+	std::size_t                               gizmo_count,
+	bool                                      has_skybox) const
+{
+	// a count followed by its noun, in the singular or the plural (e.g., "1 object", "3 objects")
+	const auto count = [](std::size_t number, const char* noun) {
+		return std::to_string(number) + " " + noun + (number == 1 ? "" : "s");
+	};
+	// the instancing counts of an opaque pass
+	const auto instancing = [&count](const Instancing_Counts& counts) {
+		return counts.node_count == 0
+			? std::string{ "none with instancing" }
+			: std::to_string(counts.node_count) + " with instancing, in " + count(counts.draw_call_count, "draw call");
+	};
+	const auto path_count = [this](Render_Path path) {
+		return render_path_node_counts[static_cast<std::size_t>(path)];
+	};
+	const std::size_t deferred_count    = path_count(Render_Path::DEFERRED);
+	const std::size_t transparent_count = path_count(Render_Path::FORWARD_TRANSPARENT);
+	const std::size_t opaque_count      = nodes.size() - transparent_count;
+
+	// the passes, in the order of the frame (the picking pass of a click and the outline mask of the selection, drawn by the
+	// selection manager, are left out)
+	std::ostringstream out;
+	out << "[INFO::RENDERER::print_frame_breakdown] Frame breakdown: deferred shading "
+		<< (is_deferred                       ? "on"
+				: is_deferred_shading_enabled ? "on, but without a G-buffer that can be drawn into, so drawn forward"
+											  : "off")
+		<< ", scene viewport " << offscreen_width << " x " << offscreen_height << "\n";
+	int pass{ 0 };
+	out << "  " << ++pass << ". Light buffer: " << count(light_count_last_frame, "light")
+		<< (isolated_light_id != 0 ? " (an isolated light)" : "") << "\n";
+	if (!dynamic_env_maps.empty())
+		out << "  " << ++pass << ". Dynamic environment maps: " << dynamic_env_maps.size() << ", captured forward\n";
+	if (is_deferred)
+	{
+		out << "  " << ++pass << ". G-buffer pass: " << gbuffer_width << " x " << gbuffer_height << ", " << count(deferred_count, "object")
+			<< " (" << instancing(gbuffer_counts) << ")\n";
+		out << "  " << ++pass << ". Lighting pass: each pixel of the G-buffer lit once by the Deferred Lighting Shader\n";
+		out << "  " << ++pass << ". Depth copy: the depth of the G-buffer copied into the main pass\n";
+	}
+	out << "  " << ++pass << ". Forward opaque pass: " << count(is_deferred ? opaque_count - deferred_count : opaque_count, "object")
+		<< " (" << instancing(forward_counts) << ")\n";
+	if (has_skybox)
+		out << "  " << ++pass << ". Skybox\n";
+	out << "  " << ++pass << ". Transparent pass: " << count(transparent_count, "object") << ", from back to front\n";
+	out << "  " << ++pass << ". Light gizmos: " << gizmo_count << ", in wireframe\n";
+	if (!is_deferred && gbuffer_node_count > 0)
+		out << "  " << ++pass << ". G-buffer pass of the G-buffer views: " << count(gbuffer_node_count, "object")
+			<< ", after the frame, which it does not change\n";
+	out << "  " << ++pass << ". Composite into the scene viewport: " << get_screen_debug_mode_name(screen_debug_params.debug_mode) << "\n";
+
+	// each drawn node with its path (a node that the G-buffer can draw is drawn forward while deferred shading is off)
+	out << "  Objects drawn (after frustum culling):\n";
+	for (std::size_t index = 0; index < nodes.size() && index < paths.size(); ++index)
+	{
+		out << "    " << nodes[index]->get_name() << ": " << get_render_path_name(paths[index]);
+		if (paths[index] == Render_Path::DEFERRED && !is_deferred)
+			out << " with deferred shading, forward now";
+		out << "\n";
+	}
+
+	// the totals, by path
+	out << "  Totals: " << count(drawable_node_count, "drawable object") << ", " << culled_node_count << " culled, " << nodes.size()
+		<< " drawn (" << deferred_count << " " << get_render_path_name(Render_Path::DEFERRED);
+	for (const Render_Path path :
+		 { Render_Path::FORWARD_TRANSPARENT, Render_Path::FORWARD_WITHOUT_GBUFFER_STAGE, Render_Path::FORWARD_TRANSLUCENT_TEXTURE })
+		out << "; " << path_count(path) << " " << get_render_path_name(path);
+	out << "), and " << count(gizmo_count, "light gizmo");
+	std::cout << out.str() << std::endl;
 }
 
 void Renderer::init_screen_quad()
