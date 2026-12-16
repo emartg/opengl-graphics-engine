@@ -73,20 +73,23 @@ Next, each phase is described step-by-step.
 
 - Binds the off-screen FBO and clears its color, depth, and stencil buffers.
 - Sets the view and projection matrices, and the inverse rotation of the view, in every shader of the library.
-- Collects the visible nodes of the scene graph that have geometry, culls the ones outside the camera's view (frustum culling), and splits them into opaque and transparent lists; the transparent ones are sorted back to front.
+- Collects the visible nodes of the scene graph that have geometry, culls the ones outside the camera's view (frustum culling), and splits them into opaque and transparent lists by their render path (`Renderer::get_render_path`: through the G-buffer of deferred shading, or forward, with the reason), which is counted for the Debug window; the transparent ones are sorted back to front.
 
 ### Phase 4: Geometry Passes
 
-- **Opaque pass** - Draws the opaque nodes, with instancing for the groups that share a geometry and a material (each instance carries its model matrix, color, and opacity), and one by one otherwise.
+- **Opaque pass** - Draws the opaque nodes, with instancing for the groups that share a geometry and a material (each instance carries its model matrix, color, and opacity), and one by one otherwise. With deferred shading (`Renderer::set_is_deferred_shading_enabled`, the **Deferred Shading** check box of the Debug window, off by default), it has three steps instead:
+  - **G-buffer pass** - Draws the opaque nodes that deferred shading can draw (not a gizmo, not transparent, and every material with a shader that has a G-buffer stage and reads no opacity below 1 from its textures) into the G-buffer, with the G-buffer variants of their shaders and without blending: four color attachments (the view-space position, the normal, the albedo, and the specular color with the shininess) and a depth texture, the size of the scene viewport.
+  - **Lighting pass** - Draws the screen quad into the off-screen image with the internal Deferred Lighting Shader, which lights each pixel that holds a surface of the G-buffer once, with the same `compute_lighting` as the forward stages, and then copies the depth of the G-buffer into the off-screen depth (`glBlitFramebuffer`), so that the passes that follow, the outline, and the picking see the whole frame.
+  - **Forward opaque pass** - Draws the other opaque nodes forward, against that depth.
 - **Skybox pass** - Draws the skybox cubemap behind the opaque objects.
 - **Transparent pass** - Draws the transparent nodes back to front (blending on, depth test on, no depth writes).
 - **Gizmo pass** - Draws the gizmos of the lights and the direction lines of the directional lights (wireframe, no face culling).
-- **G-buffer pass** (only while a G-buffer view of the Debug window is shown) - Draws again the opaque nodes that deferred shading can draw (`Renderer::get_render_path`: not a gizmo, not transparent, and every material with a shader that has a G-buffer stage and reads no opacity below 1 from its textures) into the G-buffer, with the G-buffer variants of their shaders and without blending: four color attachments (the view-space position, the normal, the albedo, and the specular color with the shininess) and a depth texture, the size of the scene viewport. It does not change the frame, and the G-buffer is released when no G-buffer view is shown.
+- **G-buffer pass of the views** (only while deferred shading is off and a G-buffer view of the Debug window is shown) - Draws the opaque nodes that deferred shading would draw into the G-buffer, after the frame, which it does not change. The G-buffer exists only while deferred shading is on or a G-buffer view is shown, and is released otherwise.
 
 ### Phase 5: Presentation
 
 - Renders the outline mask of the selected node (when the outline is enabled), or the picking colors in that debug mode.
-- Composites the off-screen image into the scene viewport of the default framebuffer, whose other parts are cleared, with the outline and the debug modes of the screen quad (`Screen_Debug_Mode`), among them a view of each attachment of the G-buffer, of its depth, and an overview of all of them beside the final image.
+- Composites the off-screen image into the scene viewport of the default framebuffer, whose other parts are cleared, with the outline and the debug modes of the screen quad (`Screen_Debug_Mode`), among them a view of each attachment of the G-buffer, of its depth, an overview of all of them beside the final image, and the Render Path view, which tints the final image by the path that drew each pixel (from the depth of the G-buffer and of the frame).
 - Renders the GUI (ImGui) over the frame.
 - Swaps the window buffers; the next frame starts at phase 1.
 

@@ -1,9 +1,9 @@
 /*
  * RendererTest.cpp
  * This file contains the unit tests of the Renderer class that need no OpenGL context: the size of the faces of the cube map
- * that an equirectangular (HDR) skybox is converted to, which follows the width of the image, and the names of the screen debug
- * modes and of the tiles of the G-Buffer Overview. The conversion itself needs a context, so it is covered by the smoke tests
- * of the App, whose scenes use HDR skyboxes.
+ * that an equirectangular (HDR) skybox is converted to, which follows the width of the image, the names of the screen debug
+ * modes and of the tiles of the G-Buffer Overview, and the descriptions of the render paths. The conversion itself needs a
+ * context, so it is covered by the smoke tests of the App, whose scenes use HDR skyboxes.
  */
 
 #include <set>
@@ -55,17 +55,20 @@ TEST(RendererTest, EveryScreenDebugModeHasItsOwnName)
 		"G-Buffer Normal");
 	EXPECT_EQ(std::string{ Renderer::get_screen_debug_mode_name(Renderer::SCREEN_DEBUG_MODE_COUNT) }, "Unknown");
 
+	EXPECT_EQ(std::string{ Renderer::get_screen_debug_mode_name(static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH)) }, "Render Path");
+
 	// the last mode is the last value of the enumeration
-	EXPECT_EQ(static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_OVERVIEW), Renderer::SCREEN_DEBUG_MODE_COUNT - 1);
+	EXPECT_EQ(static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH), Renderer::SCREEN_DEBUG_MODE_COUNT - 1);
 }
 
 TEST(RendererTest, OnlyTheGBufferViewsNeedTheGBuffer)
 {
-	// the G-buffer pass runs only while one of these modes is shown
+	// without deferred shading, the G-buffer pass runs only while one of these modes is shown: the views of the G-buffer, and
+	// the Render Path view, which compares the depth of the G-buffer with the depth of the frame
 	for (GLuint mode = 0; mode < Renderer::SCREEN_DEBUG_MODE_COUNT + 2; ++mode)
 	{
-		const bool is_gbuffer_view = mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) &&
-			mode <= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_OVERVIEW);
+		const bool is_gbuffer_view =
+			mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) && mode <= static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH);
 		EXPECT_EQ(Renderer::is_gbuffer_debug_mode(mode), is_gbuffer_view) << mode;
 	}
 }
@@ -85,4 +88,21 @@ TEST(RendererTest, TheGBufferOverviewShowsTheFinalImageAndEveryViewInItsGrid)
 	}
 	for (GLuint tile = 1 + view_count; tile < tile_count + 2; ++tile)
 		EXPECT_EQ(std::string{ Renderer::get_gbuffer_overview_tile_name(tile) }, "") << tile;
+}
+
+TEST(RendererTest, EveryRenderPathHasItsOwnDescription)
+{
+	// the console and the Debug window of the App describe each path by these texts
+	std::set<std::string> descriptions;
+	for (std::size_t path = 0; path < Renderer::RENDER_PATH_COUNT; ++path)
+	{
+		const std::string description = Renderer::get_render_path_name(static_cast<Render_Path>(path));
+		EXPECT_NE(description, "unknown") << path;
+		EXPECT_TRUE(descriptions.insert(description).second) << description;
+	}
+	EXPECT_EQ(std::string{ Renderer::get_render_path_name(Render_Path::DEFERRED) }, "through the G-buffer");
+	EXPECT_EQ(std::string{ Renderer::get_render_path_name(static_cast<Render_Path>(Renderer::RENDER_PATH_COUNT)) }, "unknown");
+
+	// the last path is the last value of the enumeration
+	EXPECT_EQ(static_cast<std::size_t>(Render_Path::FORWARD_TRANSLUCENT_TEXTURE), Renderer::RENDER_PATH_COUNT - 1);
 }

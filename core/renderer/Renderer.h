@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <chrono>
 #include <cstddef>
@@ -51,7 +52,8 @@ enum class Buffer_Type
 
 // What the composite shows in the scene viewport: the value of Renderer::Screen_Debug_Params::debug_mode (see
 // Renderer::get_screen_debug_mode_name). The G-buffer views show an attachment of the G-buffer of deferred shading, or all of
-// them side by side in a grid of tiles (GBUFFER_OVERVIEW, see Renderer::get_gbuffer_overview_tile_name)
+// them side by side in a grid of tiles (GBUFFER_OVERVIEW, see Renderer::get_gbuffer_overview_tile_name); the Render Path view
+// tints the final image by the path that drew each pixel (see Render_Path), from the depth of the G-buffer and of the frame
 enum class Screen_Debug_Mode : GLuint
 {
 	NORMAL = 0,
@@ -65,11 +67,12 @@ enum class Screen_Debug_Mode : GLuint
 	GBUFFER_SPECULAR,
 	GBUFFER_SHININESS,
 	GBUFFER_DEPTH,
-	GBUFFER_OVERVIEW
+	GBUFFER_OVERVIEW,
+	RENDER_PATH
 };
 
-// How a node is drawn (see Renderer::get_render_path): through the G-buffer of deferred shading, or forward, for the reason
-// given by the name
+// How a node is drawn (see Renderer::get_render_path): through the G-buffer of deferred shading (while deferred shading is on,
+// see Renderer::set_is_deferred_shading_enabled), or forward, for the reason given by the name (see Renderer::get_render_path_name)
 enum class Render_Path
 {
 	DEFERRED = 0,
@@ -115,12 +118,18 @@ public:
 	// Returns the name of a screen debug mode (see Screen_Debug_Mode), as a GUI lists it (e.g., "G-Buffer Normal"), or
 	// "Unknown" for a value that is not a mode
 	static const char* get_screen_debug_mode_name(GLuint mode);
-	// Returns true if the screen debug mode shows the G-buffer, so that the G-buffer pass runs while it is shown
+	// Returns true if the screen debug mode shows the G-buffer or reads it (the Render Path view), so that the G-buffer pass runs
+	// while it is shown
 	static bool is_gbuffer_debug_mode(GLuint mode);
 	// Returns the name of a tile of the G-Buffer Overview, counted from the top-left tile, row by row, in a grid of
 	// GBUFFER_OVERVIEW_COLUMNS x GBUFFER_OVERVIEW_ROWS tiles (e.g., "Normal" for tile 2), or an empty string for an empty tile.
 	// The composite draws the images and an application draws the names over them, if it wants to
 	static const char* get_gbuffer_overview_tile_name(GLuint tile);
+	// Returns how a render path is described in the console and in a GUI (e.g., "forward, its shader has no G-buffer stage"), or
+	// "unknown" for a value that is not a path
+	static const char* get_render_path_name(Render_Path path);
+	// Returns the formats of the attachments of the G-buffer and of its depth, as the console and a GUI describe them
+	static const char* get_gbuffer_formats();
 
 	// Public Constants
 	// ----------------
@@ -128,13 +137,15 @@ public:
 	static constexpr GLuint MIN_SKYBOX_FACE_SIZE{ 64 };
 	static constexpr GLuint MAX_SKYBOX_FACE_SIZE{ 4096 };
 	// number of screen debug modes (the values of Screen_Debug_Mode go from 0 to this number minus 1)
-	static constexpr GLuint SCREEN_DEBUG_MODE_COUNT{ 12 };
+	static constexpr GLuint SCREEN_DEBUG_MODE_COUNT{ 13 };
 	// color attachments of the G-buffer: the position, the normal, the albedo, and the specular color with the shininess, all
 	// in view space, as resources/shaders/include/gbuffer.glsl writes them
 	static constexpr GLuint GBUFFER_ATTACHMENT_COUNT{ 4 };
 	// grid of the tiles of the G-Buffer Overview (the final image, the five views of the attachments, and the depth)
 	static constexpr GLuint GBUFFER_OVERVIEW_COLUMNS{ 3 };
 	static constexpr GLuint GBUFFER_OVERVIEW_ROWS{ 3 };
+	// number of render paths (the values of Render_Path go from 0 to this number minus 1)
+	static constexpr std::size_t RENDER_PATH_COUNT{ 5 };
 
 	// Public Methods
 	// --------------
@@ -177,8 +188,18 @@ public:
 	std::size_t get_instanced_node_count() const { return instanced_node_count; }
 	std::size_t get_instanced_draw_call_count() const { return instanced_draw_call_count; }
 
-	// number of lights uploaded to the light buffer in the last frame
+	// number of lights uploaded to the light buffer in the last frame (only the isolated light, if one is, see
+	// set_isolated_light_id)
 	std::size_t get_light_count() const { return light_count_last_frame; }
+	// identifier of the light that alone lights the frame (see Node::get_id), or 0 when every light does
+	std::uint32_t get_isolated_light_id() const { return isolated_light_id; }
+
+	// whether the opaque nodes that the G-buffer can draw (see get_render_path) are drawn into it and lit once per pixel by the
+	// lighting pass (deferred shading), or forward, like every other node (off by default)
+	bool get_is_deferred_shading_enabled() const { return is_deferred_shading_enabled; }
+	// number of the drawn nodes of a render path in the last frame (after frustum culling, whether deferred shading is on or
+	// not; the light gizmos count as Render_Path::FORWARD_GIZMO)
+	std::size_t get_render_path_node_count(Render_Path path) const;
 
 	// Returns the depth of the scene at a pixel of the scene viewport (measured from its top-left corner), as the depth buffer of
 	// the last rendered frame stores it (0 at the near plane, 1 at the far plane, and 1 where nothing was drawn or only the sky), or
@@ -199,15 +220,15 @@ public:
 	// that the shader's descriptor gives as "opacity_channels"); forward otherwise, with the reason
 	Render_Path get_render_path(const Node& node) const;
 
-	// the G-buffer of deferred shading, which exists only while a G-buffer view is shown (see is_gbuffer_debug_mode): its
-	// width and height (0 without one), the memory of its attachments in bytes, and the distances from the camera, along its
-	// direction, to the nearest and the farthest point of the bounding boxes of the nodes drawn into it in the last frame
-	// (within the clip planes), which the position and depth views are scaled to
+	// the G-buffer of deferred shading, which exists only while deferred shading is on or a G-buffer view is shown (see
+	// is_gbuffer_debug_mode): its width and height (0 without one), the memory of its attachments in bytes, and the distances
+	// from the camera, along its direction, to the nearest and the farthest point of the bounding boxes of the nodes drawn into
+	// it in the last frame (within the clip planes), which the position and depth views are scaled to
 	GLuint           get_gbuffer_width() const { return gbuffer_width; }
 	GLuint           get_gbuffer_height() const { return gbuffer_height; }
 	std::size_t      get_gbuffer_memory_size() const { return gbuffer_memory_size; }
 	const glm::vec2& get_gbuffer_visible_depths() const { return gbuffer_visible_depths; }
-	// number of nodes drawn into the G-buffer in the last frame (0 while no G-buffer view is shown)
+	// number of nodes drawn into the G-buffer in the last frame (0 while there is no G-buffer)
 	std::size_t get_gbuffer_node_count() const { return gbuffer_node_count; }
 
 	// Setters
@@ -220,6 +241,14 @@ public:
 
 	void set_is_frustum_culling_enabled(bool is_enabled) { is_frustum_culling_enabled = is_enabled; }
 	void set_is_instancing_enabled(bool is_enabled) { is_instancing_enabled = is_enabled; }
+	// Turns deferred shading on or off (see get_is_deferred_shading_enabled), and reports a change in the console
+	void set_is_deferred_shading_enabled(bool is_enabled);
+	// Makes the light with the given identifier the only one that lights the frame, in both paths and in the environment maps
+	// (only that light is uploaded to the light buffer), or every light with 0, and reports a change in the console. A light that
+	// no longer exists gives the frame back to every light
+	void set_isolated_light_id(std::uint32_t light_id);
+	// Prints, once, the passes of the next frame in order and each drawn node with its render path, then the totals
+	void request_frame_breakdown() { is_frame_breakdown_requested = true; }
 
 	// Takes the shader programs used by the render passes from the shader library, by name (e.g., "Skybox Shader").
 	// Returns true if the library has all of them, false otherwise (printing the missing ones)
@@ -252,6 +281,12 @@ protected:
 		FORWARD,
 		GBUFFER
 	};
+	// Numbers of nodes drawn with instancing, and of the instanced draw calls used for them, by a call of render_opaque_nodes
+	struct Instancing_Counts
+	{
+		std::size_t node_count{ 0 };
+		std::size_t draw_call_count{ 0 };
+	};
 
 	// Protected Attributes
 	// --------------------
@@ -264,6 +299,7 @@ protected:
 	std::shared_ptr<Shader> picking_shader;
 	std::shared_ptr<Shader> skybox_shader;
 	std::shared_ptr<Shader> equirect_to_cubemap_shader;
+	std::shared_ptr<Shader> deferred_lighting_shader;
 
 	// buffers for the screen quad (for rendering the offscreen texture to the screen)
 	GLuint screen_quad_vao{}, screen_quad_vbo{}, screen_quad_ebo{};
@@ -289,9 +325,17 @@ protected:
 	static constexpr GLuint LIGHT_BUFFER_BINDING{ 0 };
 	GLuint                  light_ssbo{ 0 };
 	std::size_t             light_count_last_frame{ 0 };
+	std::uint32_t           isolated_light_id{ 0 }; // see set_isolated_light_id
 
-	// G-buffer of deferred shading (see GBUFFER_ATTACHMENT_COUNT), created only while a G-buffer view is shown and released
-	// afterwards, with the size of the scene viewport, the memory of its attachments, and whether its framebuffer is complete
+	// deferred shading (see set_is_deferred_shading_enabled), the drawn nodes of each render path in the last frame (indexed by
+	// Render_Path), and whether the next frame is described in the console (see request_frame_breakdown)
+	bool                                       is_deferred_shading_enabled{ false };
+	std::array<std::size_t, RENDER_PATH_COUNT> render_path_node_counts{};
+	bool                                       is_frame_breakdown_requested{ false };
+
+	// G-buffer of deferred shading (see GBUFFER_ATTACHMENT_COUNT), created only while deferred shading is on or a G-buffer view
+	// is shown, and released afterwards, with the size of the scene viewport, the memory of its attachments, and whether its
+	// framebuffer is complete
 	std::unique_ptr<Render_Pass> gbuffer_render_pass;
 	GLuint                       gbuffer_width{ 0 }, gbuffer_height{ 0 };
 	std::size_t                  gbuffer_memory_size{ 0 };
@@ -352,20 +396,35 @@ protected:
 	// Renders the opaque nodes: the nodes that share a geometry and a material that supports instancing (with a
 	// single mesh, single-sided, and without overrides that the material allows other than the color and the opacity,
 	// which each instance carries) are drawn with one instanced draw call per geometry and material, and the other
-	// nodes one by one, with the programs of the stage (the instancing counts are those of the forward stage)
-	void render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes, Draw_Stage stage = Draw_Stage::FORWARD);
+	// nodes one by one, with the programs of the stage. Returns the instancing counts of the call
+	Instancing_Counts render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes, Draw_Stage stage = Draw_Stage::FORWARD);
 
-	// Creates the G-buffer while a G-buffer view is shown (or recreates it when the scene viewport changes size) and releases
-	// it otherwise, and reports a change of the screen debug mode
+	// Creates the G-buffer while deferred shading is on or a G-buffer view is shown (or recreates it when the scene viewport
+	// changes size) and releases it otherwise, and reports a change of the screen debug mode
 	void ensure_gbuffer_render_pass();
 	// Releases the OpenGL objects of the G-buffer (if any)
 	void release_gbuffer_render_pass();
 	// Draws the given nodes (those whose render path is Render_Path::DEFERRED) into the G-buffer, with the G-buffer variants
 	// of their shaders and without blending, and computes the depths that the views are scaled to (get_gbuffer_visible_depths).
-	// The main pass is bound again afterwards
-	void render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nodes, const glm::mat4& view);
+	// The main pass is bound again afterwards. Returns the instancing counts of the pass
+	Instancing_Counts render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nodes, const glm::mat4& view);
+	// Lights each pixel of the main pass that holds a surface of the G-buffer (the lighting pass of deferred shading, with the
+	// Deferred Lighting Shader), then copies the depth of the G-buffer into the main pass, so that the passes that follow
+	// (the forward nodes, the skybox, the transparent nodes, the gizmos) and the outline are drawn against it
+	void render_deferred_lighting_pass(const glm::mat4& view);
+	// Prints the frame that was just drawn (see request_frame_breakdown): its passes in order, with the instancing counts of
+	// the opaque passes, then each drawn node (after frustum culling) with its render path, and the totals
+	void print_frame_breakdown(
+		const std::vector<std::shared_ptr<Node>>& nodes,
+		const std::vector<Render_Path>&           paths,
+		bool                                      is_deferred,
+		const Instancing_Counts&                  gbuffer_counts,
+		const Instancing_Counts&                  forward_counts,
+		std::size_t                               gizmo_count,
+		bool                                      has_skybox) const;
 
-	// Uploads the lights of the scene to the light buffer (in world space, sorted by type), and binds it
+	// Uploads the lights of the scene to the light buffer (in world space, sorted by type; only the isolated light, if one is),
+	// and binds it
 	void upload_lights();
 
 	// Ensures the offscreen render pass, and the picking and outline passes of the selection manager, have the size of the scene

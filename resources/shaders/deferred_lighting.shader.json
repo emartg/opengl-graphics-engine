@@ -1,0 +1,5 @@
+{
+  "name": "Deferred Lighting Shader",
+  "vertex": "screen_quad.vert.glsl",
+  "fragment": "deferred_lighting.frag.glsl"
+}
