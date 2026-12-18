@@ -209,6 +209,12 @@ private:
 	void draw_debug_window();
 	// Draws the names of the tiles of the G-Buffer Overview over the scene viewport, behind the windows, while that view is shown
 	void draw_gbuffer_overview_labels() const;
+	// Draws the difference measured in the Forward and Deferred Difference view over the scene viewport, behind the windows,
+	// while that view is shown
+	void draw_path_difference_label() const;
+	// Draws a text over the scene, behind the windows, on a dark background, with its top-left corner at the given position (in
+	// the units of ImGui)
+	static void draw_scene_label(const ImVec2& position, const char* text);
 	// Draws the Material Editor Window (if it is open), which creates, edits, saves, and reloads the materials of the
 	// material library while the scene is rendered with them
 	void draw_material_editor_window();

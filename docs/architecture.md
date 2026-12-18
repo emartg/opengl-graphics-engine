@@ -85,11 +85,12 @@ Next, each phase is described step-by-step.
 - **Transparent pass** - Draws the transparent nodes back to front (blending on, depth test on, no depth writes).
 - **Gizmo pass** - Draws the gizmos of the lights and the direction lines of the directional lights (wireframe, no face culling).
 - **G-buffer pass of the views** (only while deferred shading is off and a G-buffer view of the Debug window is shown) - Draws the opaque nodes that deferred shading would draw into the G-buffer, after the frame, which it does not change. The G-buffer exists only while deferred shading is on or a G-buffer view is shown, and is released otherwise.
+- **Forward comparison** (only while the Forward and Deferred Difference view of the Debug window is shown) - Before the passes above, draws them all forward into a second off-screen image (the comparison pass, with the specification of the main one, created while the view is shown and released afterwards); the passes above are then drawn with deferred shading, whether the check box is on or not. After the frame, the two images are read back and compared (`Renderer::get_image_difference`: the largest difference of each channel, and the pixels that differ, and that differ by more than 2 of 255), which the Debug window shows and the console prints once when the view is chosen.
 
 ### Phase 5: Presentation
 
 - Renders the outline mask of the selected node (when the outline is enabled), or the picking colors in that debug mode.
-- Composites the off-screen image into the scene viewport of the default framebuffer, whose other parts are cleared, with the outline and the debug modes of the screen quad (`Screen_Debug_Mode`), among them a view of each attachment of the G-buffer, of its depth, an overview of all of them beside the final image, and the Render Path view, which tints the final image by the path that drew each pixel (from the depth of the G-buffer and of the frame).
+- Composites the off-screen image into the scene viewport of the default framebuffer, whose other parts are cleared, with the outline and the debug modes of the screen quad (`Screen_Debug_Mode`), among them a view of each attachment of the G-buffer, of its depth, an overview of all of them beside the final image, the Render Path view, which tints the final image by the path that drew each pixel (from the depth of the G-buffer and of the frame), and the Forward and Deferred Difference view, which shows the difference of the two images of the forward comparison, 16 times brighter (`Renderer::PATH_DIFFERENCE_AMPLIFICATION`).
 - Renders the GUI (ImGui) over the frame.
 - Swaps the window buffers; the next frame starts at phase 1.
 
