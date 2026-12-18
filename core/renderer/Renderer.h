@@ -215,7 +215,7 @@ public:
 	std::uint32_t get_isolated_light_id() const { return isolated_light_id; }
 
 	// whether the opaque nodes that the G-buffer can draw (see get_render_path) are drawn into it and lit once per pixel by the
-	// lighting pass (deferred shading), or forward, like every other node (off by default)
+	// lighting pass (deferred shading, on by default), or forward, like every other node
 	bool get_is_deferred_shading_enabled() const { return is_deferred_shading_enabled; }
 	// number of the drawn nodes of a render path in the last frame (after frustum culling, whether deferred shading is on or
 	// not; the light gizmos count as Render_Path::FORWARD_GIZMO)
@@ -368,7 +368,7 @@ protected:
 
 	// deferred shading (see set_is_deferred_shading_enabled), the drawn nodes of each render path in the last frame (indexed by
 	// Render_Path), and whether the next frame is described in the console (see request_frame_breakdown)
-	bool                                       is_deferred_shading_enabled{ false };
+	bool                                       is_deferred_shading_enabled{ true };
 	std::array<std::size_t, RENDER_PATH_COUNT> render_path_node_counts{};
 	bool                                       is_frame_breakdown_requested{ false };
 
