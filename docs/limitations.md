@@ -32,7 +32,7 @@ The following objectives from the thesis plan were not implemented due to time a
 
 - Multiple selection of non-sibling nodes.
 - Direct manipulation gizmos (translate/rotate/scale widgets in the viewport).
-- Post-processing (anti-aliasing, gamma correction, HDR, bloom) and deferred shading.
+- Post-processing (anti-aliasing, gamma correction, HDR, bloom).
 - Multi-camera support.
 - Procedural generation and particle systems (geometry/compute shaders).
 - Advanced window adaptation (fullscreen mode, embedded mode, custom icon, console hiding).
