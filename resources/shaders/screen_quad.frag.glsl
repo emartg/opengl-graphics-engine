@@ -66,6 +66,10 @@ uniform vec2 u_gbuffer_visible_depths;		// distances to the nearest and the fart
 uniform sampler2D u_comparison_texture;
 uniform float u_difference_amplification;
 
+// the Render Path view: the pixels that the transparent objects cover, which write no depth (bound only in that view)
+uniform sampler2D u_transparent_coverage;	// r: 0 where a transparent object is drawn, 1 elsewhere
+uniform bool u_has_transparent_coverage;	// whether it is bound
+
 // first G-buffer view, and the overview: a grid of GBUFFER_OVERVIEW_SIZE x GBUFFER_OVERVIEW_SIZE tiles with the final image and
 // each view, row by row from the top-left tile (the names of the tiles are given by Renderer::get_gbuffer_overview_tile_name)
 const int FIRST_GBUFFER_MODE = 5;
@@ -79,11 +83,16 @@ const vec3 TILE_LINE_COLOR = vec3(0.5);
 // highest shininess of the shininess view (white), which shows log2(1 + shininess) / log2(1 + MAX_VIEW_SHININESS)
 const float MAX_VIEW_SHININESS = 2047.0;
 // the Render Path view: the final image in grey, tinted by the path that drew each pixel (through the G-buffer, forward, or
-// nothing but the sky or the clear color), with a little of the grey kept in the dark parts so that the shapes stay visible
+// nothing but the sky or the clear color), with a little of the grey kept in the dark parts so that the shapes stay visible;
+// diagonal lines of another color, TRANSPARENT_LINE_WIDTH pixels wide in each TRANSPARENT_LINE_PERIOD, mark the transparent
+// objects, which are drawn forward too, and leave the color of what is behind them between the lines (a mix would hide it)
 const int RENDER_PATH_MODE = 12;
 const vec3 DEFERRED_PATH_COLOR = vec3(0.2, 0.9, 0.3);
 const vec3 FORWARD_PATH_COLOR = vec3(1.0, 0.55, 0.1);
 const vec3 NO_SURFACE_PATH_COLOR = vec3(0.3, 0.5, 1.0);
+const vec3 TRANSPARENT_PATH_COLOR = vec3(1.0, 0.2, 0.9);
+const float TRANSPARENT_LINE_PERIOD = 16.0;
+const float TRANSPARENT_LINE_WIDTH = 4.0;
 const float RENDER_PATH_MIN_BRIGHTNESS = 0.3;
 const int PATH_DIFFERENCE_MODE = 13;
 
@@ -381,7 +390,7 @@ vec3 render_path_view(vec2 uv)
 	// the depth of the frame and the depth of the G-buffer, which holds the surfaces of the objects that it can draw (copied into
 	// the frame with deferred shading, or drawn after the frame without it): a surface drawn through the G-buffer has the same
 	// depth in both (within the precision of the depth textures), a forward object in front of it a smaller depth in the frame,
-	// and the sky or the clear color the far plane; transparent objects write no depth, so the path of what is behind them shows
+	// and the sky or the clear color the far plane
 	float scene_depth	= texture(u_scene_depth_texture, uv).r;
 	float gbuffer_depth	= texture(u_gbuffer_depth, uv).r;
 	vec3 tint			= DEFERRED_PATH_COLOR;
@@ -389,6 +398,11 @@ vec3 render_path_view(vec2 uv)
 		tint = NO_SURFACE_PATH_COLOR;
 	else if (scene_depth + MIN_DEPTH_STEPS * DEPTH_STEP < gbuffer_depth)
 		tint = FORWARD_PATH_COLOR;
+
+	// transparent objects write no depth, so the tint is the one of what is behind them: diagonal lines mark them over it
+	if (u_has_transparent_coverage && texture(u_transparent_coverage, uv).r < 0.5 &&
+		mod(gl_FragCoord.x + gl_FragCoord.y, TRANSPARENT_LINE_PERIOD) < TRANSPARENT_LINE_WIDTH)
+		tint = TRANSPARENT_PATH_COLOR;
 
 	// the brightness of the final image (as perceived), which shades the tint
 	float brightness = dot(texture(u_screen_texture, uv).rgb, vec3(0.299, 0.587, 0.114));

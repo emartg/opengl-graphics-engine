@@ -55,8 +55,9 @@ enum class Buffer_Type
 // What the composite shows in the scene viewport: the value of Renderer::Screen_Debug_Params::debug_mode (see
 // Renderer::get_screen_debug_mode_name). The G-buffer views show an attachment of the G-buffer of deferred shading, or all of
 // them side by side in a grid of tiles (GBUFFER_OVERVIEW, see Renderer::get_gbuffer_overview_tile_name); the Render Path view
-// tints the final image by the path that drew each pixel (see Render_Path), from the depth of the G-buffer and of the frame; the
-// Forward and Deferred Difference view draws the frame both ways and shows their difference (see Renderer::get_path_difference)
+// tints the final image by the path that drew each pixel (see Render_Path), from the depth of the G-buffer and of the frame, and
+// marks the pixels that the transparent nodes cover; the Forward and Deferred Difference view draws the frame both ways and shows
+// their difference (see Renderer::get_path_difference)
 enum class Screen_Debug_Mode : GLuint
 {
 	NORMAL = 0,
@@ -397,6 +398,13 @@ protected:
 	bool                         is_path_difference_report_pending{ false };
 	static constexpr GLuint      COMPARISON_COMPOSITE_UNIT{ GBUFFER_FIRST_COMPOSITE_UNIT + GBUFFER_ATTACHMENT_COUNT + 1 };
 
+	// Render Path view: the pass that marks the pixels that the transparent nodes cover, which write no depth (see
+	// render_coverage_pass), created only while the view is shown, with the size of the main pass, and whether its framebuffer is
+	// complete; and the texture unit of its image in the composite, after the one of the comparison pass
+	std::unique_ptr<Render_Pass> coverage_render_pass;
+	bool                         is_coverage_complete{ false };
+	static constexpr GLuint      COVERAGE_COMPOSITE_UNIT{ COMPARISON_COMPOSITE_UNIT + 1 };
+
 	// fraction of its distance by which the selected object must be in front of the scene behind its outline for the outline to be
 	// drawn there (the depths are compared as distances, so the same fraction holds near and far from the camera)
 	static constexpr GLfloat OUTLINE_RELATIVE_DEPTH_BIAS{ 0.001f };
@@ -471,6 +479,13 @@ protected:
 	// Reads the image of the comparison pass (drawn forward) and of the main pass (drawn with deferred shading), keeps their
 	// difference (see get_path_difference), and prints it once when the view has just been chosen
 	void measure_path_difference();
+	// Creates the coverage pass while the Render Path view is shown, and releases it otherwise (ensure_offscren_render_pass recreates
+	// it when the scene viewport changes size)
+	void ensure_coverage_render_pass();
+	// Marks in the coverage pass the pixels where the given nodes (the transparent ones) are visible in the frame that the main pass
+	// holds: 0 where one of them is drawn, and 1 elsewhere. They are drawn with their own shaders, so that the texels that a
+	// texture cuts out are not marked. The main pass is bound again afterwards
+	void render_coverage_pass(const std::vector<std::shared_ptr<Node>>& nodes);
 	// Prints the frame that was just drawn (see request_frame_breakdown): its passes in order (the forward comparison first, when
 	// the frame was also drawn forward for the Forward and Deferred Difference view), with the instancing counts of the opaque
 	// passes, then each drawn node (after frustum culling) with its render path, and the totals
@@ -488,6 +503,9 @@ protected:
 	// Returns the specification of the main pass of the given size, which the comparison pass shares: one color attachment, and
 	// a depth and stencil texture (the outline composite reads the depth)
 	static Render_Pass_Specification get_scene_pass_specification(GLuint width, GLuint height);
+	// Returns the specification of the coverage pass of the given size: one channel of 8 bits, and a depth texture with the format
+	// of the one of the main pass, which is copied into it
+	static Render_Pass_Specification get_coverage_pass_specification(GLuint width, GLuint height);
 	// Ensures the offscreen render pass, and the picking and outline passes of the selection manager, have the size of the scene
 	// viewport (Core::get_scene_viewport)
 	void ensure_offscren_render_pass();
