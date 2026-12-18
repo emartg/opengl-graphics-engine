@@ -8,7 +8,7 @@ struct Screen_Debug_Params
 								//					   2 = picking colors, 3 = solid color, 4 = grid overlay,
 								//					   5 to 10 = a view of the G-buffer: position, normal, albedo,
 								//					   specular, shininess, and depth, 11 = G-buffer overview,
-								//					   12 = render path)
+								//					   12 = render path, 13 = forward and deferred difference)
 	vec3 solid_color;			// color to use when the debug mode is 1
 	int grid_line_count;		// number of lines in the grid overlay when the debug mode is 2
 	float grid_line_thickness;	// thickness of the lines in the grid overlay when the debug mode is 2
@@ -61,6 +61,11 @@ uniform sampler2D u_gbuffer_depth;
 uniform vec2 u_gbuffer_visible_depths;		// distances to the nearest and the farthest drawn point, which the position and depth
 											// views are scaled to
 
+// the Forward and Deferred Difference view: the frame drawn forward (bound only in that view; the screen texture holds the frame
+// drawn with deferred shading), and the factor that the difference is multiplied by, so that the small differences can be seen
+uniform sampler2D u_comparison_texture;
+uniform float u_difference_amplification;
+
 // first G-buffer view, and the overview: a grid of GBUFFER_OVERVIEW_SIZE x GBUFFER_OVERVIEW_SIZE tiles with the final image and
 // each view, row by row from the top-left tile (the names of the tiles are given by Renderer::get_gbuffer_overview_tile_name)
 const int FIRST_GBUFFER_MODE = 5;
@@ -80,6 +85,7 @@ const vec3 DEFERRED_PATH_COLOR = vec3(0.2, 0.9, 0.3);
 const vec3 FORWARD_PATH_COLOR = vec3(1.0, 0.55, 0.1);
 const vec3 NO_SURFACE_PATH_COLOR = vec3(0.3, 0.5, 1.0);
 const float RENDER_PATH_MIN_BRIGHTNESS = 0.3;
+const int PATH_DIFFERENCE_MODE = 13;
 
 // Returns the color of a view of the G-buffer (0: position, 1: normal, 2: albedo, 3: specular, 4: shininess, 5: depth) at the
 // given texture coordinates
@@ -90,6 +96,9 @@ vec3 gbuffer_overview(vec2 uv);
 
 // Returns the color of the Render Path view at the given texture coordinates of the scene viewport
 vec3 render_path_view(vec2 uv);
+
+// Returns the color of the Forward and Deferred Difference view at the given texture coordinates of the scene viewport
+vec3 path_difference_view(vec2 uv);
 
 // Creates a grid overlay on the UV coordinates with the screen size and specified parameters
 vec3 grid(vec2 uv, int grid_line_count, float grid_line_thickness, vec3 grid_bg_color, vec3 grid_line_color);
@@ -170,6 +179,10 @@ void main()
 	else if (u_screen_debug_params.debug_mode == RENDER_PATH_MODE)
 	{ // the final image tinted by the path that drew each pixel
 		base_color = vec4(render_path_view(v_tex_coords), 1.0);
+	}
+	else if (u_screen_debug_params.debug_mode == PATH_DIFFERENCE_MODE)
+	{ // the difference of the frame drawn forward and with deferred shading
+		base_color = vec4(path_difference_view(v_tex_coords), 1.0);
 	}
 	else
 	{ // unrecognized debug_mode: default to black solid color
@@ -380,6 +393,15 @@ vec3 render_path_view(vec2 uv)
 	// the brightness of the final image (as perceived), which shades the tint
 	float brightness = dot(texture(u_screen_texture, uv).rgb, vec3(0.299, 0.587, 0.114));
 	return tint * mix(RENDER_PATH_MIN_BRIGHTNESS, 1.0, clamp(brightness, 0.0, 1.0));
+}
+
+vec3 path_difference_view(vec2 uv)
+{
+	// the difference of each channel between the frame drawn with deferred shading and the frame drawn forward, multiplied (a
+	// difference of 1 of 255 becomes u_difference_amplification of 255): black where the two are equal
+	vec3 deferred	= texture(u_screen_texture, uv).rgb;
+	vec3 forward	= texture(u_comparison_texture, uv).rgb;
+	return clamp(abs(deferred - forward) * u_difference_amplification, 0.0, 1.0);
 }
 
 float sample_mask(vec2 uv)

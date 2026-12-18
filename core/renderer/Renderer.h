@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <unordered_map>
 
 #include <glad/glad.h> // holds all OpenGL type declarations
@@ -32,6 +33,7 @@
 class Core;
 class Node;
 class Render_Pass;
+struct Render_Pass_Specification;
 class Shader;
 class Shader_Library;
 class Material;
@@ -53,7 +55,8 @@ enum class Buffer_Type
 // What the composite shows in the scene viewport: the value of Renderer::Screen_Debug_Params::debug_mode (see
 // Renderer::get_screen_debug_mode_name). The G-buffer views show an attachment of the G-buffer of deferred shading, or all of
 // them side by side in a grid of tiles (GBUFFER_OVERVIEW, see Renderer::get_gbuffer_overview_tile_name); the Render Path view
-// tints the final image by the path that drew each pixel (see Render_Path), from the depth of the G-buffer and of the frame
+// tints the final image by the path that drew each pixel (see Render_Path), from the depth of the G-buffer and of the frame; the
+// Forward and Deferred Difference view draws the frame both ways and shows their difference (see Renderer::get_path_difference)
 enum class Screen_Debug_Mode : GLuint
 {
 	NORMAL = 0,
@@ -68,7 +71,8 @@ enum class Screen_Debug_Mode : GLuint
 	GBUFFER_SHININESS,
 	GBUFFER_DEPTH,
 	GBUFFER_OVERVIEW,
-	RENDER_PATH
+	RENDER_PATH,
+	PATH_DIFFERENCE
 };
 
 // How a node is drawn (see Renderer::get_render_path): through the G-buffer of deferred shading (while deferred shading is on,
@@ -97,6 +101,15 @@ public:
 		glm::vec3 grid_bg_color{ 0.25f };             // background color for the grid overlay for debug mode 2
 		glm::vec3 grid_line_color{ 0.75f };           // line color for the grid overlay for debug mode 2
 	};
+	// Struct that holds the difference between two images of the same size (see get_image_difference), in steps of 1 of 255 of
+	// each channel
+	struct Image_Difference
+	{
+		glm::uvec3  largest{ 0 };                      // largest difference of the red, green, and blue channels
+		std::size_t different_pixel_count{ 0 };        // pixels with a channel that differs
+		std::size_t large_difference_pixel_count{ 0 }; // pixels with a channel that differs by more than LARGE_IMAGE_DIFFERENCE
+		std::size_t pixel_count{ 0 };                  // pixels compared (0 when the images were not compared)
+	};
 
 	// Constructor
 	// -----------
@@ -118,8 +131,8 @@ public:
 	// Returns the name of a screen debug mode (see Screen_Debug_Mode), as a GUI lists it (e.g., "G-Buffer Normal"), or
 	// "Unknown" for a value that is not a mode
 	static const char* get_screen_debug_mode_name(GLuint mode);
-	// Returns true if the screen debug mode shows the G-buffer or reads it (the Render Path view), so that the G-buffer pass runs
-	// while it is shown
+	// Returns true if the screen debug mode shows the G-buffer or reads it (the Render Path view, and the Forward and Deferred
+	// Difference view, which draws the frame through it), so that the G-buffer pass runs while it is shown
 	static bool is_gbuffer_debug_mode(GLuint mode);
 	// Returns the name of a tile of the G-Buffer Overview, counted from the top-left tile, row by row, in a grid of
 	// GBUFFER_OVERVIEW_COLUMNS x GBUFFER_OVERVIEW_ROWS tiles (e.g., "Normal" for tile 2), or an empty string for an empty tile.
@@ -130,6 +143,9 @@ public:
 	static const char* get_render_path_name(Render_Path path);
 	// Returns the formats of the attachments of the G-buffer and of its depth, as the console and a GUI describe them
 	static const char* get_gbuffer_formats();
+	// Returns the difference between two images of 8-bit RGBA pixels (four bytes each, row by row, the alpha left out), or no
+	// pixel compared (see Image_Difference::pixel_count) if their sizes differ or are not made of whole pixels
+	static Image_Difference get_image_difference(std::span<const std::uint8_t> first_image, std::span<const std::uint8_t> second_image);
 
 	// Public Constants
 	// ----------------
@@ -137,7 +153,7 @@ public:
 	static constexpr GLuint MIN_SKYBOX_FACE_SIZE{ 64 };
 	static constexpr GLuint MAX_SKYBOX_FACE_SIZE{ 4096 };
 	// number of screen debug modes (the values of Screen_Debug_Mode go from 0 to this number minus 1)
-	static constexpr GLuint SCREEN_DEBUG_MODE_COUNT{ 13 };
+	static constexpr GLuint SCREEN_DEBUG_MODE_COUNT{ 14 };
 	// color attachments of the G-buffer: the position, the normal, the albedo, and the specular color with the shininess, all
 	// in view space, as resources/shaders/include/gbuffer.glsl writes them
 	static constexpr GLuint GBUFFER_ATTACHMENT_COUNT{ 4 };
@@ -146,6 +162,10 @@ public:
 	static constexpr GLuint GBUFFER_OVERVIEW_ROWS{ 3 };
 	// number of render paths (the values of Render_Path go from 0 to this number minus 1)
 	static constexpr std::size_t RENDER_PATH_COUNT{ 5 };
+	// difference of a channel, out of 255, above which a pixel counts as a large difference (see Image_Difference), and the factor
+	// by which the Forward and Deferred Difference view multiplies the difference, so that the small ones can be seen
+	static constexpr GLuint  LARGE_IMAGE_DIFFERENCE{ 2 };
+	static constexpr GLfloat PATH_DIFFERENCE_AMPLIFICATION{ 16.0f };
 
 	// Public Methods
 	// --------------
@@ -230,6 +250,9 @@ public:
 	const glm::vec2& get_gbuffer_visible_depths() const { return gbuffer_visible_depths; }
 	// number of nodes drawn into the G-buffer in the last frame (0 while there is no G-buffer)
 	std::size_t get_gbuffer_node_count() const { return gbuffer_node_count; }
+	// the difference between the frame drawn forward and drawn with deferred shading, measured in the last frame while the Forward
+	// and Deferred Difference view is shown (no pixel compared otherwise)
+	const Image_Difference& get_path_difference() const { return path_difference; }
 
 	// Setters
 	virtual void set_callback_functions() const = 0;
@@ -286,6 +309,22 @@ protected:
 	{
 		std::size_t node_count{ 0 };
 		std::size_t draw_call_count{ 0 };
+	};
+	// The drawable nodes of a frame, sorted by the passes that draw them (see render_scene_passes)
+	struct Frame_Nodes
+	{
+		std::vector<std::shared_ptr<Node>> opaque;         // every opaque node, for a frame drawn forward
+		std::vector<std::shared_ptr<Node>> deferred;       // the opaque nodes that the G-buffer can draw (only with a G-buffer)
+		std::vector<std::shared_ptr<Node>> forward_opaque; // the other opaque nodes (only with a G-buffer)
+		std::vector<std::shared_ptr<Node>> transparent;    // from back to front
+	};
+	// What render_scene_passes drew: the instancing counts of its opaque passes, the light gizmos, and whether the skybox was drawn
+	struct Scene_Pass_Counts
+	{
+		Instancing_Counts gbuffer_counts{};
+		Instancing_Counts forward_counts{};
+		std::size_t       gizmo_count{ 0 };
+		bool              has_skybox{ false };
 	};
 
 	// Protected Attributes
@@ -347,6 +386,16 @@ protected:
 	// texture unit of the first G-buffer attachment in the composite, after the units of the screen, the outline mask, and
 	// the two depth textures (0 to 3); the depth of the G-buffer follows its color attachments
 	static constexpr GLuint GBUFFER_FIRST_COMPOSITE_UNIT{ 4 };
+
+	// Forward and Deferred Difference view: the pass that the frame is also drawn into forward (the main pass is drawn with deferred
+	// shading), created only while the view is shown, with the specification of the main pass, and whether its framebuffer is
+	// complete; the difference measured in the last frame, whether it is printed once measured (when the view has just been
+	// chosen), and the texture unit of the forward image in the composite, after the G-buffer and its depth
+	std::unique_ptr<Render_Pass> comparison_render_pass;
+	bool                         is_comparison_complete{ false };
+	Image_Difference             path_difference{};
+	bool                         is_path_difference_report_pending{ false };
+	static constexpr GLuint      COMPARISON_COMPOSITE_UNIT{ GBUFFER_FIRST_COMPOSITE_UNIT + GBUFFER_ATTACHMENT_COUNT + 1 };
 
 	// fraction of its distance by which the selected object must be in front of the scene behind its outline for the outline to be
 	// drawn there (the depths are compared as distances, so the same fraction holds near and far from the camera)
@@ -412,21 +461,33 @@ protected:
 	// Deferred Lighting Shader), then copies the depth of the G-buffer into the main pass, so that the passes that follow
 	// (the forward nodes, the skybox, the transparent nodes, the gizmos) and the outline are drawn against it
 	void render_deferred_lighting_pass(const glm::mat4& view);
-	// Prints the frame that was just drawn (see request_frame_breakdown): its passes in order, with the instancing counts of
-	// the opaque passes, then each drawn node (after frustum culling) with its render path, and the totals
+	// Draws the passes of the scene into the bound pass, which is cleared: the opaque pass (with deferred shading, the G-buffer
+	// pass, the lighting pass, the depth copy, and the other opaque nodes forward), the skybox, the transparent nodes, and the
+	// light gizmos. Returns what it drew
+	Scene_Pass_Counts render_scene_passes(const Frame_Nodes& nodes, bool is_deferred, glm::mat4& view, glm::mat4& projection);
+	// Creates the comparison pass while the Forward and Deferred Difference view is shown (or recreates it when the scene viewport
+	// changes size) and releases it otherwise
+	void ensure_comparison_render_pass();
+	// Reads the image of the comparison pass (drawn forward) and of the main pass (drawn with deferred shading), keeps their
+	// difference (see get_path_difference), and prints it once when the view has just been chosen
+	void measure_path_difference();
+	// Prints the frame that was just drawn (see request_frame_breakdown): its passes in order (the forward comparison first, when
+	// the frame was also drawn forward for the Forward and Deferred Difference view), with the instancing counts of the opaque
+	// passes, then each drawn node (after frustum culling) with its render path, and the totals
 	void print_frame_breakdown(
 		const std::vector<std::shared_ptr<Node>>& nodes,
 		const std::vector<Render_Path>&           paths,
 		bool                                      is_deferred,
-		const Instancing_Counts&                  gbuffer_counts,
-		const Instancing_Counts&                  forward_counts,
-		std::size_t                               gizmo_count,
-		bool                                      has_skybox) const;
+		bool                                      has_comparison,
+		const Scene_Pass_Counts&                  counts) const;
 
 	// Uploads the lights of the scene to the light buffer (in world space, sorted by type; only the isolated light, if one is),
 	// and binds it
 	void upload_lights();
 
+	// Returns the specification of the main pass of the given size, which the comparison pass shares: one color attachment, and
+	// a depth and stencil texture (the outline composite reads the depth)
+	static Render_Pass_Specification get_scene_pass_specification(GLuint width, GLuint height);
 	// Ensures the offscreen render pass, and the picking and outline passes of the selection manager, have the size of the scene
 	// viewport (Core::get_scene_viewport)
 	void ensure_offscren_render_pass();

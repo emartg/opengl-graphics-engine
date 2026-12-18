@@ -2,12 +2,15 @@
  * RendererTest.cpp
  * This file contains the unit tests of the Renderer class that need no OpenGL context: the size of the faces of the cube map
  * that an equirectangular (HDR) skybox is converted to, which follows the width of the image, the names of the screen debug
- * modes and of the tiles of the G-Buffer Overview, and the descriptions of the render paths. The conversion itself needs a
- * context, so it is covered by the smoke tests of the App, whose scenes use HDR skyboxes.
+ * modes and of the tiles of the G-Buffer Overview, the descriptions of the render paths, and the difference of two images that the
+ * Forward and Deferred Difference view measures. The conversion itself needs a context, so it is covered by the smoke tests of
+ * the App, whose scenes use HDR skyboxes.
  */
 
+#include <cstdint>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -56,19 +59,23 @@ TEST(RendererTest, EveryScreenDebugModeHasItsOwnName)
 	EXPECT_EQ(std::string{ Renderer::get_screen_debug_mode_name(Renderer::SCREEN_DEBUG_MODE_COUNT) }, "Unknown");
 
 	EXPECT_EQ(std::string{ Renderer::get_screen_debug_mode_name(static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH)) }, "Render Path");
+	EXPECT_EQ(
+		std::string{ Renderer::get_screen_debug_mode_name(static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE)) },
+		"Forward and Deferred Difference");
 
 	// the last mode is the last value of the enumeration
-	EXPECT_EQ(static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH), Renderer::SCREEN_DEBUG_MODE_COUNT - 1);
+	EXPECT_EQ(static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE), Renderer::SCREEN_DEBUG_MODE_COUNT - 1);
 }
 
 TEST(RendererTest, OnlyTheGBufferViewsNeedTheGBuffer)
 {
-	// without deferred shading, the G-buffer pass runs only while one of these modes is shown: the views of the G-buffer, and
-	// the Render Path view, which compares the depth of the G-buffer with the depth of the frame
+	// without deferred shading, the G-buffer pass runs only while one of these modes is shown: the views of the G-buffer, the
+	// Render Path view, which compares the depth of the G-buffer with the depth of the frame, and the Forward and Deferred
+	// Difference view, which draws the frame with deferred shading
 	for (GLuint mode = 0; mode < Renderer::SCREEN_DEBUG_MODE_COUNT + 2; ++mode)
 	{
-		const bool is_gbuffer_view =
-			mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) && mode <= static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH);
+		const bool is_gbuffer_view = mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) &&
+			mode <= static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE);
 		EXPECT_EQ(Renderer::is_gbuffer_debug_mode(mode), is_gbuffer_view) << mode;
 	}
 }
@@ -105,4 +112,51 @@ TEST(RendererTest, EveryRenderPathHasItsOwnDescription)
 
 	// the last path is the last value of the enumeration
 	EXPECT_EQ(static_cast<std::size_t>(Render_Path::FORWARD_TRANSLUCENT_TEXTURE), Renderer::RENDER_PATH_COUNT - 1);
+}
+
+TEST(RendererTest, MeasuresTheLargestDifferenceOfEachChannel)
+{
+	// three pixels of 8-bit RGBA: the first equal, the second 1 apart in red and 3 in blue, the third 2 apart in green
+	const std::vector<std::uint8_t>  first{ 10, 20, 30, 255, 100, 100, 100, 255, 0, 200, 50, 255 };
+	const std::vector<std::uint8_t>  second{ 10, 20, 30, 255, 101, 100, 97, 255, 0, 198, 50, 255 };
+	const Renderer::Image_Difference difference = Renderer::get_image_difference(first, second);
+	EXPECT_EQ(difference.pixel_count, 3u);
+	EXPECT_EQ(difference.largest.r, 1u);
+	EXPECT_EQ(difference.largest.g, 2u);
+	EXPECT_EQ(difference.largest.b, 3u);
+	EXPECT_EQ(difference.different_pixel_count, 2u);
+
+	// only the second pixel has a channel that differs by more than LARGE_IMAGE_DIFFERENCE (2 of 255): a difference of 2 is not
+	// large
+	EXPECT_EQ(Renderer::LARGE_IMAGE_DIFFERENCE, 2u);
+	EXPECT_EQ(difference.large_difference_pixel_count, 1u);
+
+	// the order of the images does not matter
+	const Renderer::Image_Difference reversed = Renderer::get_image_difference(second, first);
+	EXPECT_EQ(reversed.largest, difference.largest);
+	EXPECT_EQ(reversed.different_pixel_count, difference.different_pixel_count);
+	EXPECT_EQ(reversed.large_difference_pixel_count, difference.large_difference_pixel_count);
+}
+
+TEST(RendererTest, LeavesTheAlphaOutOfTheImageDifference)
+{
+	// the alpha of the frame is not what is seen, so two pixels that differ only in it are equal
+	const std::vector<std::uint8_t>  first{ 0, 0, 0, 255, 255, 255, 255, 0 };
+	const std::vector<std::uint8_t>  second{ 0, 0, 0, 0, 255, 255, 255, 255 };
+	const Renderer::Image_Difference difference = Renderer::get_image_difference(first, second);
+	EXPECT_EQ(difference.pixel_count, 2u);
+	EXPECT_EQ(difference.largest, glm::uvec3{ 0 });
+	EXPECT_EQ(difference.different_pixel_count, 0u);
+	EXPECT_EQ(difference.large_difference_pixel_count, 0u);
+}
+
+TEST(RendererTest, ComparesNoPixelOfImagesThatDoNotMatch)
+{
+	// images of different sizes, or that are not made of whole pixels of four bytes, are not compared
+	const std::vector<std::uint8_t> one_pixel{ 1, 2, 3, 4 };
+	const std::vector<std::uint8_t> two_pixels{ 1, 2, 3, 4, 5, 6, 7, 8 };
+	const std::vector<std::uint8_t> partial{ 1, 2, 3, 4, 5 };
+	EXPECT_EQ(Renderer::get_image_difference(one_pixel, two_pixels).pixel_count, 0u);
+	EXPECT_EQ(Renderer::get_image_difference(partial, partial).pixel_count, 0u);
+	EXPECT_EQ(Renderer::get_image_difference({}, {}).pixel_count, 0u);
 }

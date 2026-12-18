@@ -85,18 +85,29 @@ GLuint Renderer::get_skybox_face_size(GLint equirect_width, GLint max_size)
 const char* Renderer::get_screen_debug_mode_name(GLuint mode)
 {
 	// the names in the order of Screen_Debug_Mode
-	static constexpr const char* NAMES[SCREEN_DEBUG_MODE_COUNT]{
-		"Normal",          "Inverted Colors", "Picking Colors",    "Solid Color",        "Grid Overlay",   "G-Buffer Position",
-		"G-Buffer Normal", "G-Buffer Albedo", "G-Buffer Specular", "G-Buffer Shininess", "G-Buffer Depth", "G-Buffer Overview",
-		"Render Path"
-	};
+	static constexpr const char* NAMES[SCREEN_DEBUG_MODE_COUNT]{ "Normal",
+																 "Inverted Colors",
+																 "Picking Colors",
+																 "Solid Color",
+																 "Grid Overlay",
+																 "G-Buffer Position",
+																 "G-Buffer Normal",
+																 "G-Buffer Albedo",
+																 "G-Buffer Specular",
+																 "G-Buffer Shininess",
+																 "G-Buffer Depth",
+																 "G-Buffer Overview",
+																 "Render Path",
+																 "Forward and Deferred Difference" };
 	return mode < SCREEN_DEBUG_MODE_COUNT ? NAMES[mode] : "Unknown";
 }
 
 bool Renderer::is_gbuffer_debug_mode(GLuint mode)
 {
-	// the views of the G-buffer, and the Render Path view, which compares the depth of the G-buffer with the depth of the frame
-	return mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) && mode <= static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH);
+	// the views of the G-buffer, the Render Path view, which compares the depth of the G-buffer with the depth of the frame, and the
+	// Forward and Deferred Difference view, which draws the frame with deferred shading
+	return mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) &&
+		mode <= static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE);
 }
 
 const char* Renderer::get_gbuffer_overview_tile_name(GLuint tile)
@@ -124,6 +135,34 @@ const char* Renderer::get_gbuffer_formats()
 	return "RGBA32F (position), RGBA16F (normal), RGBA8 (albedo), RGBA16F (specular and shininess), 24-bit depth";
 }
 
+Renderer::Image_Difference
+Renderer::get_image_difference(std::span<const std::uint8_t> first_image, std::span<const std::uint8_t> second_image)
+{
+	Image_Difference difference{};
+	if (first_image.size() != second_image.size() || first_image.size() % 4 != 0)
+		return difference; // not two images of the same size (no pixel compared)
+
+	difference.pixel_count = first_image.size() / 4;
+	for (std::size_t offset = 0; offset < first_image.size(); offset += 4)
+	{
+		// the difference of each color channel (the alpha is left out), and the largest of them, which tells whether the pixel differs
+		GLuint largest_of_pixel{ 0 };
+		for (glm::length_t channel = 0; channel < 3; ++channel)
+		{
+			const std::uint8_t first    = first_image[offset + static_cast<std::size_t>(channel)];
+			const std::uint8_t second   = second_image[offset + static_cast<std::size_t>(channel)];
+			const GLuint       value    = static_cast<GLuint>(first > second ? first - second : second - first);
+			difference.largest[channel] = std::max(difference.largest[channel], value);
+			largest_of_pixel            = std::max(largest_of_pixel, value);
+		}
+		if (largest_of_pixel > 0)
+			++difference.different_pixel_count;
+		if (largest_of_pixel > LARGE_IMAGE_DIFFERENCE)
+			++difference.large_difference_pixel_count;
+	}
+	return difference;
+}
+
 // Public Methods
 // --------------
 void Renderer::release_resources()
@@ -132,6 +171,8 @@ void Renderer::release_resources()
 	if (main_render_pass)
 		main_render_pass->deallocate_resources();
 	release_gbuffer_render_pass();
+	comparison_render_pass.reset(); // its destructor releases its OpenGL objects
+	is_comparison_complete = false;
 
 	// delete screen-quad GL objects if created, and reset their ids (so that they are not deleted twice)
 	if (screen_quad_ebo)
@@ -355,8 +396,10 @@ void Renderer::frame_start_config()
 	delta_time            = current_frame - last_frame_time;
 	last_frame_time       = current_frame;
 
-	ensure_offscren_render_pass(); // ensure the offscreen target matches the scene viewport (which the GUI may have just changed)
-	ensure_gbuffer_render_pass();  // the G-buffer exists, with the same size, only while a G-buffer view is shown
+	ensure_offscren_render_pass();   // ensure the offscreen target matches the scene viewport (which the GUI may have just changed)
+	ensure_gbuffer_render_pass();    // the G-buffer exists, with the same size, only while a G-buffer view is shown
+	ensure_comparison_render_pass(); // the pass of the forward image exists only while the Forward and Deferred Difference view is
+									 // shown
 
 	auto  core          = Core::get_instance();
 	auto& scene_manager = core->get_scene_manager();
@@ -434,9 +477,6 @@ void Renderer::render_scene()
 		}
 	}
 
-	// lights of the scene (their data is uploaded to the light buffer by upload_lights(), in frame_start_config())
-	auto& lights = node_manager->get_nodes(Node_Type::LIGHT);
-
 	// flatten scene graph into a single list of drawable nodes
 	std::vector<std::shared_ptr<Node>> drawable_nodes;
 	auto&                              all_nodes = node_manager->get_nodes(Node_Type::MODEL);
@@ -449,7 +489,8 @@ void Renderer::render_scene()
 		if (!node->get_is_visible())
 			return; // skip invisible nodes
 
-		// a light in a hierarchy is drawn with the gizmos of the lights (below), together with its gizmo, which is its child
+		// a light in a hierarchy is drawn with the gizmos of the lights (see render_scene_passes), together with its gizmo, which is
+		// its child
 		if (node->get_type() == Node_Type::LIGHT)
 			return;
 
@@ -485,12 +526,12 @@ void Renderer::render_scene()
 	// separate all drawable nodes into opaque and transparent lists for correct rendering order, by their render path (see
 	// get_render_path), which is counted for each node; while there is a G-buffer, the opaque nodes are also separated into
 	// those that the G-buffer can draw and the others (the order of the nodes is kept in every list)
-	const bool                         has_gbuffer = gbuffer_render_pass && is_gbuffer_complete;
-	std::vector<Render_Path>           paths;
-	std::vector<std::shared_ptr<Node>> opaque_nodes, transparent_nodes, deferred_nodes, forward_opaque_nodes;
+	const bool               has_gbuffer = gbuffer_render_pass && is_gbuffer_complete;
+	std::vector<Render_Path> paths;
+	Frame_Nodes              frame_nodes;
 	paths.reserve(drawable_nodes.size());
-	opaque_nodes.reserve(drawable_nodes.size());
-	transparent_nodes.reserve(drawable_nodes.size());
+	frame_nodes.opaque.reserve(drawable_nodes.size());
+	frame_nodes.transparent.reserve(drawable_nodes.size());
 	render_path_node_counts.fill(0);
 	for (const auto& node : drawable_nodes)
 	{
@@ -498,46 +539,116 @@ void Renderer::render_scene()
 		paths.push_back(path);
 		++render_path_node_counts[static_cast<std::size_t>(path)];
 		if (path == Render_Path::FORWARD_TRANSPARENT) // a node drawn with an opacity below 1
-			transparent_nodes.push_back(node);
+			frame_nodes.transparent.push_back(node);
 		else // otherwise, consider it opaque
 		{
-			opaque_nodes.push_back(node);
+			frame_nodes.opaque.push_back(node);
 			if (has_gbuffer)
-				(path == Render_Path::DEFERRED ? deferred_nodes : forward_opaque_nodes).push_back(node);
+				(path == Render_Path::DEFERRED ? frame_nodes.deferred : frame_nodes.forward_opaque).push_back(node);
 		}
 	}
 
 	// sort transparent nodes back-to-front based on their distance to the camera for correct blending
 	const auto& camera_pos = camera->get_position();
-	std::sort(transparent_nodes.begin(), transparent_nodes.end(), [&](const std::shared_ptr<Node>& a, const std::shared_ptr<Node>& b) {
-		// compute the distance from the camera to each node using their world positions
-		float dist_a = glm::length(camera_pos - a->get_world_position());
-		float dist_b = glm::length(camera_pos - b->get_world_position());
-		return dist_a > dist_b; // sort in descending order (back-to-front)
-	});
+	std::sort(
+		frame_nodes.transparent.begin(),
+		frame_nodes.transparent.end(),
+		[&](const std::shared_ptr<Node>& a, const std::shared_ptr<Node>& b) {
+			// compute the distance from the camera to each node using their world positions
+			float dist_a = glm::length(camera_pos - a->get_world_position());
+			float dist_b = glm::length(camera_pos - b->get_world_position());
+			return dist_a > dist_b; // sort in descending order (back-to-front)
+		});
+
+	// the Forward and Deferred Difference view draws the frame twice: forward into the comparison pass (cleared as frame_start_config
+	// clears the main pass), then with deferred shading into the main pass, so that the composite shows their difference
+	const bool has_comparison = has_gbuffer && comparison_render_pass && is_comparison_complete &&
+		screen_debug_params.debug_mode == static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE);
+	if (has_comparison)
+	{
+		comparison_render_pass->bind();
+		set_clear_color(0.1f, 0.1f, 0.1f);
+		clear_buffers(Buffer_Type::ALL);
+		render_scene_passes(frame_nodes, false, view, projection);
+		main_render_pass->bind();
+	}
+
+	// the frame, into the main pass: with deferred shading (also for the Forward and Deferred Difference view) when there is a
+	// G-buffer, forward otherwise; the counts of the last frame are the ones of this drawing
+	const bool              is_deferred = (is_deferred_shading_enabled || has_comparison) && has_gbuffer;
+	const Scene_Pass_Counts counts      = render_scene_passes(frame_nodes, is_deferred, view, projection);
+	instanced_node_count                = counts.gbuffer_counts.node_count + counts.forward_counts.node_count;
+	instanced_draw_call_count           = counts.gbuffer_counts.draw_call_count + counts.forward_counts.draw_call_count;
+	render_path_node_counts[static_cast<std::size_t>(Render_Path::FORWARD_GIZMO)] += counts.gizmo_count;
+	if (!is_deferred)
+		gbuffer_node_count = 0; // set by render_gbuffer_pass, below for a G-buffer view
+
+	// G-buffer pass of the G-buffer views while deferred shading is off (the G-buffer exists then only for a view, see
+	// ensure_gbuffer_render_pass): the nodes that deferred shading would draw into the G-buffer are drawn into it after the frame,
+	// which they do not change
+	if (!is_deferred && has_gbuffer)
+		render_gbuffer_pass(frame_nodes.deferred, view);
+
+	// the difference of the two images of the Forward and Deferred Difference view, which the composite shows (none otherwise)
+	if (has_comparison)
+		measure_path_difference();
+	else
+		path_difference = Image_Difference{};
+
+	// after the scene is rendered offscreen, composite to the default framebuffer
+	composite_to_screen();
+
+	// the frame breakdown asked for (once)
+	if (is_frame_breakdown_requested)
+	{
+		is_frame_breakdown_requested = false;
+		print_frame_breakdown(drawable_nodes, paths, is_deferred, has_comparison, counts);
+	}
+
+	//// stop measuring time for performance profiling
+	// auto end_time{ std::chrono::high_resolution_clock::now() };
+
+	//// calculate the elapsed time in milliseconds and store it in the elapsed_time variable
+	// auto elapsed_time = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
+
+	//// print the elapsed time for rendering the scene with a counter to avoid spamming the console
+	// static uint32_t render_counter = 0;
+	// if ((render_counter++ % 60) == 0) // print every 60 frames
+	//	std::cout << "[INFO::RENDERER::render_scene] Scene rendered in "
+	//	<< elapsed_time << " ms" << std::endl;
+}
+
+void Renderer::frame_end_config() const
+{
+	swap_buffers();
+}
+
+Renderer::Scene_Pass_Counts
+Renderer::render_scene_passes(const Frame_Nodes& nodes, bool is_deferred, glm::mat4& view, glm::mat4& projection)
+{
+	auto  core          = Core::get_instance();
+	auto& scene_manager = core->get_scene_manager();
+	// lights of the scene, whose gizmos are drawn (their data is uploaded to the light buffer by upload_lights(), in
+	// frame_start_config())
+	auto& lights = core->get_node_manager()->get_nodes(Node_Type::LIGHT);
 
 	// opaque pass: render all opaque geometry first to ensure correct depth testing and early z-culling. With deferred shading,
 	// the nodes that the G-buffer can draw are drawn into it and lit once per pixel, the depth of the G-buffer is copied into the
-	// main pass, and the other opaque nodes are drawn forward against it; otherwise, every opaque node is drawn forward
-	const bool        is_deferred = is_deferred_shading_enabled && has_gbuffer;
-	Instancing_Counts gbuffer_counts{}, forward_counts{};
-	gbuffer_node_count = 0;
+	// bound pass, and the other opaque nodes are drawn forward against it; otherwise, every opaque node is drawn forward
+	Scene_Pass_Counts counts{};
 	if (is_deferred)
 	{
-		gbuffer_counts = render_gbuffer_pass(deferred_nodes, view);
+		counts.gbuffer_counts = render_gbuffer_pass(nodes.deferred, view);
 		render_deferred_lighting_pass(view);
-		forward_counts = render_opaque_nodes(forward_opaque_nodes);
+		counts.forward_counts = render_opaque_nodes(nodes.forward_opaque);
 	}
 	else
-		forward_counts = render_opaque_nodes(opaque_nodes);
-	instanced_node_count      = gbuffer_counts.node_count + forward_counts.node_count;
-	instanced_draw_call_count = gbuffer_counts.draw_call_count + forward_counts.draw_call_count;
+		counts.forward_counts = render_opaque_nodes(nodes.opaque);
 
 	// skybox pass: render the skybox after opaque geometry, but before transparent geometry rendering
 	// (this ensures the skybox is rendered behind all opaque geometry, but does not interfere with
 	// transparent geometry rendering, which may require depth sorting and blending with the skybox)
 	auto& skybox_texture = scene_manager->get_skybox();
-	bool  has_skybox{ false }; // whether the skybox was drawn (for the frame breakdown)
 	if (skybox_texture)
 	{ // if a skybox texture is set, proceed to render the skybox
 		// perform (or retry) HDR to cubemap conversion if needed
@@ -551,7 +662,7 @@ void Renderer::render_scene()
 			if (!skybox_vao)
 				init_skybox_cube(); // initialize the skybox cube if not done yet
 			render_skybox_cube(skybox_texture, view, projection);
-			has_skybox = true;
+			counts.has_skybox = true;
 		}
 		else if (skybox_texture && skybox_texture->get_texture_type() == Texture_Type::HDR_EQUIRECTANGULAR)
 		{ // if the skybox is still HDR, print a warning message but continue rendering
@@ -569,7 +680,7 @@ void Renderer::render_scene()
 	// against the opaque geometry and skybox (but not against other transparent nodes,
 	// which is why they are sorted back-to-front)
 	glDepthMask(GL_FALSE); // disable depth writing for transparent pass to allow blending with background
-	for (const auto& node : transparent_nodes) render_node(node);
+	for (const auto& node : nodes.transparent) render_node(node);
 	glDepthMask(GL_TRUE); // re-enable depth writing after transparent pass
 
 	// disable face culling for light gizmos to ensure they are always visible
@@ -579,7 +690,6 @@ void Renderer::render_scene()
 	glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
 	// iterate over the vector of lights and render their gizmo children (if any), counting them
-	std::size_t gizmo_count{ 0 };
 	for (const auto& node : lights)
 	{
 		// dynamically cast the node to a Light object
@@ -605,7 +715,7 @@ void Renderer::render_scene()
 			single_albedo_shader->set_vec3("u_albedo", light->get_diffuse());
 
 			gizmo->draw(); // draw the light gizmo
-			++gizmo_count;
+			++counts.gizmo_count;
 
 			// for directional lights, also render the direction line as part of the gizmo
 			if (light->get_light_type() == Light_Type::DIRECTIONAL_LIGHT)
@@ -634,40 +744,7 @@ void Renderer::render_scene()
 
 	// re-enable face culling after rendering the light gizmos
 	glEnable(GL_CULL_FACE);
-	render_path_node_counts[static_cast<std::size_t>(Render_Path::FORWARD_GIZMO)] += gizmo_count;
-
-	// G-buffer pass of the G-buffer views while deferred shading is off (the G-buffer exists then only for a view, see
-	// ensure_gbuffer_render_pass): the nodes that deferred shading would draw into the G-buffer are drawn into it after the frame,
-	// which they do not change
-	if (!is_deferred && has_gbuffer)
-		render_gbuffer_pass(deferred_nodes, view);
-
-	// after the scene is rendered offscreen, composite to the default framebuffer
-	composite_to_screen();
-
-	// the frame breakdown asked for (once)
-	if (is_frame_breakdown_requested)
-	{
-		is_frame_breakdown_requested = false;
-		print_frame_breakdown(drawable_nodes, paths, is_deferred, gbuffer_counts, forward_counts, gizmo_count, has_skybox);
-	}
-
-	//// stop measuring time for performance profiling
-	// auto end_time{ std::chrono::high_resolution_clock::now() };
-
-	//// calculate the elapsed time in milliseconds and store it in the elapsed_time variable
-	// auto elapsed_time = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
-
-	//// print the elapsed time for rendering the scene with a counter to avoid spamming the console
-	// static uint32_t render_counter = 0;
-	// if ((render_counter++ % 60) == 0) // print every 60 frames
-	//	std::cout << "[INFO::RENDERER::render_scene] Scene rendered in "
-	//	<< elapsed_time << " ms" << std::endl;
-}
-
-void Renderer::frame_end_config() const
-{
-	swap_buffers();
+	return counts;
 }
 
 // Protected Methods
@@ -1110,6 +1187,20 @@ Renderer::Instancing_Counts Renderer::render_opaque_nodes(const std::vector<std:
 	return Instancing_Counts{ node_count, draw_call_count };
 }
 
+Render_Pass_Specification Renderer::get_scene_pass_specification(GLuint width, GLuint height)
+{
+	Render_Pass_Specification spec{};
+	spec.width                  = width;
+	spec.height                 = height;
+	spec.color_attachment_count = 1;
+	spec.has_depth_attachment   = true;
+	spec.has_stencil_attachment = true;
+	// enable depth texture as it is needed later for depth-aware outline composite
+	// (to sample the selected object's depth in the main scene)
+	spec.depth_as_texture = true;
+	return spec;
+}
+
 void Renderer::ensure_offscren_render_pass()
 {
 	// get the core instance and the size of the scene viewport, which the offscreen target has
@@ -1129,19 +1220,12 @@ void Renderer::ensure_offscren_render_pass()
 	// recreate the offscreen render pass with the new dimensions
 	if (width != offscreen_width || height != offscreen_height || main_render_pass->get_fbo_id() == 0)
 	{
-		// reset the specification and set new values
-		Render_Pass_Specification spec{};
-		spec.width                  = width;
-		spec.height                 = height;
-		spec.color_attachment_count = 1;
-		spec.has_depth_attachment   = true;
-		spec.has_stencil_attachment = true;
-		// enable depth texture as it is needed later for depth-aware outline composite
-		// (to sample the selected object's depth in the main scene)
-		spec.depth_as_texture = true;
-
-		// create the main render pass with the new specification and dimensions
+		// create the main render pass with the new dimensions, and the comparison pass of the Forward and Deferred Difference view
+		// (if it exists) with the same specification
+		const Render_Pass_Specification spec = get_scene_pass_specification(static_cast<GLuint>(width), static_cast<GLuint>(height));
 		main_render_pass->create(spec);
+		if (comparison_render_pass)
+			is_comparison_complete = comparison_render_pass->create(spec);
 		offscreen_width  = width;
 		offscreen_height = height;
 
@@ -1160,9 +1244,14 @@ void Renderer::ensure_gbuffer_render_pass()
 	const GLuint mode = screen_debug_params.debug_mode;
 	if (mode != last_debug_mode)
 	{
+		const bool is_difference = mode == static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE);
 		std::cout << "[INFO::RENDERER::ensure_gbuffer_render_pass] Screen debug mode: " << get_screen_debug_mode_name(mode)
-				  << (is_gbuffer_debug_mode(mode) ? " (the G-buffer pass runs while it is shown)" : "") << std::endl;
-		last_debug_mode = mode;
+				  << (is_difference                     ? " (the frame is drawn forward and with deferred shading while it is shown)"
+						  : is_gbuffer_debug_mode(mode) ? " (the G-buffer pass runs while it is shown)"
+														: "")
+				  << std::endl;
+		last_debug_mode                   = mode;
+		is_path_difference_report_pending = is_difference; // the difference is printed once it is measured
 	}
 
 	// without deferred shading or a G-buffer view, the G-buffer is not drawn, so its memory is given back
@@ -1229,6 +1318,59 @@ void Renderer::release_gbuffer_render_pass()
 	gbuffer_memory_size            = 0;
 	is_gbuffer_complete            = false;
 	gbuffer_node_count             = 0;
+}
+
+void Renderer::ensure_comparison_render_pass()
+{
+	// without the Forward and Deferred Difference view, the frame is not drawn forward a second time, so the memory is given back
+	if (screen_debug_params.debug_mode != static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE))
+	{
+		if (comparison_render_pass)
+		{
+			comparison_render_pass.reset(); // its destructor releases its OpenGL objects
+			is_comparison_complete = false;
+			std::cout << "[INFO::RENDERER::ensure_comparison_render_pass] Comparison pass released (the Forward and Deferred Difference "
+						 "view is no longer shown)"
+					  << std::endl;
+		}
+		return;
+	}
+
+	// the comparison pass is created with the main pass, which recreates it when the scene viewport changes size (see
+	// ensure_offscren_render_pass), so that a pixel is the same pixel in both
+	if (comparison_render_pass || offscreen_width == 0 || offscreen_height == 0)
+		return;
+	comparison_render_pass = std::make_unique<Render_Pass>();
+	is_comparison_complete = comparison_render_pass->create(get_scene_pass_specification(offscreen_width, offscreen_height));
+	if (is_comparison_complete)
+		std::cout << "[INFO::RENDERER::ensure_comparison_render_pass] Comparison pass created: " << offscreen_width << " x "
+				  << offscreen_height << ", the frame is drawn forward into it and with deferred shading into the main pass" << std::endl;
+}
+
+void Renderer::measure_path_difference()
+{
+	// the two images, read from the color attachments of the two passes, which have the same size and the 8-bit RGBA format
+	const std::size_t         size = static_cast<std::size_t>(offscreen_width) * offscreen_height * 4;
+	std::vector<std::uint8_t> forward_image(size), deferred_image(size);
+	glGetTextureImage(
+		comparison_render_pass->get_texture_id(0),
+		0,
+		GL_RGBA,
+		GL_UNSIGNED_BYTE,
+		static_cast<GLsizei>(size),
+		forward_image.data());
+	glGetTextureImage(main_render_pass->get_texture_id(0), 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(size), deferred_image.data());
+	path_difference = get_image_difference(forward_image, deferred_image);
+
+	// printed once, when the view has just been chosen (a GUI shows the difference of every frame)
+	if (!is_path_difference_report_pending)
+		return;
+	is_path_difference_report_pending = false;
+	std::cout << "[INFO::RENDERER::measure_path_difference] Forward and deferred difference of " << offscreen_width << " x "
+			  << offscreen_height << " pixels: the largest difference of red, green, and blue is " << path_difference.largest.r << ", "
+			  << path_difference.largest.g << ", " << path_difference.largest.b << " of 255; " << path_difference.different_pixel_count
+			  << " pixels differ, " << path_difference.large_difference_pixel_count << " by more than " << LARGE_IMAGE_DIFFERENCE
+			  << " of 255" << std::endl;
 }
 
 Renderer::Instancing_Counts Renderer::render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nodes, const glm::mat4& view)
@@ -1342,10 +1484,8 @@ void Renderer::print_frame_breakdown(
 	const std::vector<std::shared_ptr<Node>>& nodes,
 	const std::vector<Render_Path>&           paths,
 	bool                                      is_deferred,
-	const Instancing_Counts&                  gbuffer_counts,
-	const Instancing_Counts&                  forward_counts,
-	std::size_t                               gizmo_count,
-	bool                                      has_skybox) const
+	bool                                      has_comparison,
+	const Scene_Pass_Counts&                  counts) const
 {
 	// a count followed by its noun, in the singular or the plural (e.g., "1 object", "3 objects")
 	const auto count = [](std::size_t number, const char* noun) {
@@ -1377,19 +1517,22 @@ void Renderer::print_frame_breakdown(
 		<< (isolated_light_id != 0 ? " (an isolated light)" : "") << "\n";
 	if (!dynamic_env_maps.empty())
 		out << "  " << ++pass << ". Dynamic environment maps: " << dynamic_env_maps.size() << ", captured forward\n";
+	if (has_comparison)
+		out << "  " << ++pass << ". Forward comparison: the passes below drawn forward into the comparison pass, for the "
+			<< get_screen_debug_mode_name(static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE)) << " view\n";
 	if (is_deferred)
 	{
 		out << "  " << ++pass << ". G-buffer pass: " << gbuffer_width << " x " << gbuffer_height << ", " << count(deferred_count, "object")
-			<< " (" << instancing(gbuffer_counts) << ")\n";
+			<< " (" << instancing(counts.gbuffer_counts) << ")\n";
 		out << "  " << ++pass << ". Lighting pass: each pixel of the G-buffer lit once by the Deferred Lighting Shader\n";
 		out << "  " << ++pass << ". Depth copy: the depth of the G-buffer copied into the main pass\n";
 	}
 	out << "  " << ++pass << ". Forward opaque pass: " << count(is_deferred ? opaque_count - deferred_count : opaque_count, "object")
-		<< " (" << instancing(forward_counts) << ")\n";
-	if (has_skybox)
+		<< " (" << instancing(counts.forward_counts) << ")\n";
+	if (counts.has_skybox)
 		out << "  " << ++pass << ". Skybox\n";
 	out << "  " << ++pass << ". Transparent pass: " << count(transparent_count, "object") << ", from back to front\n";
-	out << "  " << ++pass << ". Light gizmos: " << gizmo_count << ", in wireframe\n";
+	out << "  " << ++pass << ". Light gizmos: " << counts.gizmo_count << ", in wireframe\n";
 	if (!is_deferred && gbuffer_node_count > 0)
 		out << "  " << ++pass << ". G-buffer pass of the G-buffer views: " << count(gbuffer_node_count, "object")
 			<< ", after the frame, which it does not change\n";
@@ -1411,7 +1554,7 @@ void Renderer::print_frame_breakdown(
 	for (const Render_Path path :
 		 { Render_Path::FORWARD_TRANSPARENT, Render_Path::FORWARD_WITHOUT_GBUFFER_STAGE, Render_Path::FORWARD_TRANSLUCENT_TEXTURE })
 		out << "; " << path_count(path) << " " << get_render_path_name(path);
-	out << "), and " << count(gizmo_count, "light gizmo");
+	out << "), and " << count(counts.gizmo_count, "light gizmo");
 	std::cout << out.str() << std::endl;
 }
 
@@ -1611,6 +1754,15 @@ void Renderer::composite_to_screen()
 	}
 	screen_quad_shader->set_vec2("u_gbuffer_visible_depths", gbuffer_visible_depths);
 
+	// bind the forward image of the comparison pass to the unit after them (only in the Forward and Deferred Difference view, whose
+	// frame was drawn both ways; no texture otherwise), and give the factor that the view multiplies the difference by
+	const bool shows_difference =
+		screen_debug_params.debug_mode == static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE) && path_difference.pixel_count > 0;
+	glActiveTexture(GL_TEXTURE0 + COMPARISON_COMPOSITE_UNIT);
+	glBindTexture(GL_TEXTURE_2D, shows_difference ? comparison_render_pass->get_texture_id(0) : 0);
+	screen_quad_shader->set_int("u_comparison_texture", static_cast<GLint>(COMPARISON_COMPOSITE_UNIT));
+	screen_quad_shader->set_float("u_difference_amplification", PATH_DIFFERENCE_AMPLIFICATION);
+
 	// bind the outline mask texture to texture unit 1 and set it as the active texture
 	glActiveTexture(GL_TEXTURE1);
 	screen_quad_shader->set_int("u_outline_mask_texture", 1);
@@ -1627,7 +1779,8 @@ void Renderer::composite_to_screen()
 	// unbind the texture to avoid accidental modifications
 	glBindTexture(GL_TEXTURE_2D, 0);
 
-	// unbind the G-buffer, so that the next frame does not draw into textures that are still bound for sampling
+	// unbind the G-buffer and the forward image, so that the next frame does not draw into textures that are still bound for
+	// sampling
 	if (shows_gbuffer)
 	{
 		for (GLuint index = 0; index < std::size(gbuffer_samplers); ++index)
@@ -1635,6 +1788,12 @@ void Renderer::composite_to_screen()
 			glActiveTexture(GL_TEXTURE0 + GBUFFER_FIRST_COMPOSITE_UNIT + index);
 			glBindTexture(GL_TEXTURE_2D, 0);
 		}
+		glActiveTexture(GL_TEXTURE0);
+	}
+	if (shows_difference)
+	{
+		glActiveTexture(GL_TEXTURE0 + COMPARISON_COMPOSITE_UNIT);
+		glBindTexture(GL_TEXTURE_2D, 0);
 		glActiveTexture(GL_TEXTURE0);
 	}
 

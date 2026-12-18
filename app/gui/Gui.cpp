@@ -11,6 +11,7 @@
 #include <cctype> // for std::tolower and std::toupper
 #include <cmath>  // for std::abs and std::lround
 #include <cstdint>
+#include <cstdio> // for std::snprintf
 #include <filesystem>
 #include <limits> // for std::numeric_limits
 #include <set>
@@ -117,6 +118,7 @@ void GUI::draw()
 	configure_gui_layout();         // configure the layout of the GUI windows based on the display size
 	draw_gui_windows();             // draw the GUI windows (information, settings, and create Windows)
 	draw_gbuffer_overview_labels(); // the names of the tiles of the G-Buffer Overview (only while it is shown)
+	draw_path_difference_label();   // the difference of the Forward and Deferred Difference view (only while it is shown)
 	handle_gui_input();             // handle ImGui input (mouse and keyboard)
 }
 
@@ -866,13 +868,15 @@ void GUI::draw_debug_window()
 			renderer->get_instanced_node_count(),
 			renderer->get_instanced_draw_call_count());
 		// display how the drawn objects are drawn: through the G-buffer of deferred shading, or forward, by reason (the objects that
-		// the G-buffer can draw are drawn forward while deferred shading is off)
-		const bool is_deferred_shading_enabled = renderer->get_is_deferred_shading_enabled();
+		// the G-buffer can draw are drawn forward while deferred shading is off, unless the Forward and Deferred Difference view,
+		// which draws the frame both ways, is shown)
+		const bool is_drawn_deferred =
+			renderer->get_is_deferred_shading_enabled() || params.debug_mode == static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE);
 		ImGui::TextWrapped(
 			"%s: %zu%s",
-			is_deferred_shading_enabled ? "Objects Through the G-Buffer" : "Objects That the G-Buffer Can Draw",
+			is_drawn_deferred ? "Objects Through the G-Buffer" : "Objects That the G-Buffer Can Draw",
 			renderer->get_render_path_node_count(Render_Path::DEFERRED),
-			is_deferred_shading_enabled ? "" : " (drawn forward: deferred shading is off)");
+			is_drawn_deferred ? "" : " (drawn forward: deferred shading is off)");
 		ImGui::TextWrapped(
 			"Forward Objects: %zu transparent, %zu with a shader without a G-buffer stage, %zu with a translucent texture, %zu light "
 			"gizmos",
@@ -969,11 +973,35 @@ void GUI::draw_debug_window()
 								"deferred shading is off), orange forward, blue nothing (the sky or the clear color); a transparent "
 								"object shows the path of what is behind it");
 							break;
+						case Screen_Debug_Mode::PATH_DIFFERENCE:
+						{ // the frame is drawn both ways while this view is shown, and the difference of the last frame is measured
+							ImGui::TextWrapped(
+								" The difference of the frame drawn forward and with deferred shading, %.0f times brighter (black: equal); "
+								"the frame is drawn both ways while this view is shown",
+								Renderer::PATH_DIFFERENCE_AMPLIFICATION);
+							const Renderer::Image_Difference& difference = renderer->get_path_difference();
+							if (difference.pixel_count > 0)
+								ImGui::TextWrapped(
+									" Largest difference of red, green, and blue: %u, %u, %u of 255; %zu of %zu pixels differ, %zu by more "
+									"than %u of 255",
+									difference.largest.r,
+									difference.largest.g,
+									difference.largest.b,
+									difference.different_pixel_count,
+									difference.pixel_count,
+									difference.large_difference_pixel_count,
+									Renderer::LARGE_IMAGE_DIFFERENCE);
+							else
+								ImGui::TextWrapped(" Not measured (the frame could not be drawn through the G-buffer)");
+							break;
+						}
 						default: ImGui::TextWrapped(" The final image and every view of the G-buffer"); break;
 					}
 					if (debug_mode_idx == static_cast<int>(Screen_Debug_Mode::GBUFFER_DEPTH))
 						ImGui::TextWrapped(" White: no object drawn through the G-buffer (the far plane)");
-					else if (debug_mode_idx != static_cast<int>(Screen_Debug_Mode::RENDER_PATH))
+					else if (
+						debug_mode_idx != static_cast<int>(Screen_Debug_Mode::RENDER_PATH) &&
+						debug_mode_idx != static_cast<int>(Screen_Debug_Mode::PATH_DIFFERENCE))
 						ImGui::TextWrapped(" Black: no object drawn through the G-buffer");
 				}
 				else
@@ -999,7 +1027,7 @@ void GUI::draw_debug_window()
 			renderer->set_is_instancing_enabled(is_instancing_enabled);
 
 		// toggle deferred shading (e.g., to compare the image and the frame time of both paths)
-		bool is_deferred_shading_checked = is_deferred_shading_enabled;
+		bool is_deferred_shading_checked = renderer->get_is_deferred_shading_enabled();
 		if (ImGui::Checkbox("Deferred Shading", &is_deferred_shading_checked))
 			renderer->set_is_deferred_shading_enabled(is_deferred_shading_checked);
 		ImGui::SetItemTooltip(
@@ -1222,22 +1250,58 @@ void GUI::draw_gbuffer_overview_labels() const
 	const ImVec2         origin{ viewport.x / io.DisplayFramebufferScale.x, viewport.y / io.DisplayFramebufferScale.y };
 	const ImVec2         tile_size{ viewport.width / io.DisplayFramebufferScale.x / Renderer::GBUFFER_OVERVIEW_COLUMNS,
 									viewport.height / io.DisplayFramebufferScale.y / Renderer::GBUFFER_OVERVIEW_ROWS };
-	ImDrawList*          draw_list = ImGui::GetBackgroundDrawList(); // behind the windows, over the image of the scene
 	for (GLuint tile = 0; tile < Renderer::GBUFFER_OVERVIEW_COLUMNS * Renderer::GBUFFER_OVERVIEW_ROWS; ++tile)
 	{
 		const char* name = Renderer::get_gbuffer_overview_tile_name(tile);
 		if (name[0] == '\0')
 			continue; // an empty tile
-		const ImVec2 text_position{ origin.x + (tile % Renderer::GBUFFER_OVERVIEW_COLUMNS) * tile_size.x + 6.0f,
-									origin.y + (tile / Renderer::GBUFFER_OVERVIEW_COLUMNS) * tile_size.y + 5.0f };
-		const ImVec2 text_size = ImGui::CalcTextSize(name);
-		draw_list->AddRectFilled(
-			ImVec2{ text_position.x - 4.0f, text_position.y - 2.0f },
-			ImVec2{ text_position.x + text_size.x + 4.0f, text_position.y + text_size.y + 2.0f },
-			IM_COL32(0, 0, 0, 180),
-			3.0f);
-		draw_list->AddText(text_position, IM_COL32(255, 255, 255, 255), name);
+		draw_scene_label(
+			ImVec2{ origin.x + (tile % Renderer::GBUFFER_OVERVIEW_COLUMNS) * tile_size.x + 6.0f,
+					origin.y + (tile / Renderer::GBUFFER_OVERVIEW_COLUMNS) * tile_size.y + 5.0f },
+			name);
 	}
+}
+
+void GUI::draw_path_difference_label() const
+{
+	auto core     = Core::get_instance();
+	auto renderer = core->get_renderer();
+	if (renderer->get_screen_debug_params().debug_mode != static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE))
+		return;
+
+	// the difference of the last frame, at the top-left corner of the scene viewport (in pixels of the framebuffer, which ImGui
+	// measures in its own units), so that it is read with the image that it describes
+	const Renderer::Image_Difference& difference = renderer->get_path_difference();
+	char                              text[256];
+	if (difference.pixel_count > 0)
+		std::snprintf(
+			text,
+			sizeof(text),
+			"Largest difference: %u, %u, %u of 255 (shown %.0f times brighter); %zu pixels differ, %zu by more than %u of 255",
+			difference.largest.r,
+			difference.largest.g,
+			difference.largest.b,
+			Renderer::PATH_DIFFERENCE_AMPLIFICATION,
+			difference.different_pixel_count,
+			difference.large_difference_pixel_count,
+			Renderer::LARGE_IMAGE_DIFFERENCE);
+	else
+		std::snprintf(text, sizeof(text), "Not measured: the frame could not be drawn through the G-buffer");
+	const ImGuiIO&       io{ ImGui::GetIO() };
+	const Scene_Viewport viewport{ core->get_scene_viewport() };
+	draw_scene_label(ImVec2{ viewport.x / io.DisplayFramebufferScale.x + 6.0f, viewport.y / io.DisplayFramebufferScale.y + 5.0f }, text);
+}
+
+void GUI::draw_scene_label(const ImVec2& position, const char* text)
+{
+	ImDrawList*  draw_list = ImGui::GetBackgroundDrawList(); // behind the windows, over the image of the scene
+	const ImVec2 text_size = ImGui::CalcTextSize(text);
+	draw_list->AddRectFilled(
+		ImVec2{ position.x - 4.0f, position.y - 2.0f },
+		ImVec2{ position.x + text_size.x + 4.0f, position.y + text_size.y + 2.0f },
+		IM_COL32(0, 0, 0, 180),
+		3.0f);
+	draw_list->AddText(position, IM_COL32(255, 255, 255, 255), text);
 }
 
 void GUI::open_material_editor(const std::shared_ptr<Material>& material)
