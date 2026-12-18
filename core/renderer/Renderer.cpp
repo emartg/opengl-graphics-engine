@@ -173,6 +173,8 @@ void Renderer::release_resources()
 	release_gbuffer_render_pass();
 	comparison_render_pass.reset(); // its destructor releases its OpenGL objects
 	is_comparison_complete = false;
+	coverage_render_pass.reset();
+	is_coverage_complete = false;
 
 	// delete screen-quad GL objects if created, and reset their ids (so that they are not deleted twice)
 	if (screen_quad_ebo)
@@ -400,6 +402,7 @@ void Renderer::frame_start_config()
 	ensure_gbuffer_render_pass();    // the G-buffer exists, with the same size, only while a G-buffer view is shown
 	ensure_comparison_render_pass(); // the pass of the forward image exists only while the Forward and Deferred Difference view is
 									 // shown
+	ensure_coverage_render_pass();   // the pass that marks the transparent nodes exists only while the Render Path view is shown
 
 	auto  core          = Core::get_instance();
 	auto& scene_manager = core->get_scene_manager();
@@ -594,6 +597,11 @@ void Renderer::render_scene()
 		measure_path_difference();
 	else
 		path_difference = Image_Difference{};
+
+	// coverage pass of the Render Path view: the transparent nodes of the frame that was just drawn write no depth, so the view
+	// cannot find them by it, and their pixels are marked apart (the pass exists only while the view is shown)
+	if (coverage_render_pass && is_coverage_complete)
+		render_coverage_pass(frame_nodes.transparent);
 
 	// after the scene is rendered offscreen, composite to the default framebuffer
 	composite_to_screen();
@@ -1201,6 +1209,19 @@ Render_Pass_Specification Renderer::get_scene_pass_specification(GLuint width, G
 	return spec;
 }
 
+Render_Pass_Specification Renderer::get_coverage_pass_specification(GLuint width, GLuint height)
+{
+	Render_Pass_Specification spec{};
+	spec.width                  = width;
+	spec.height                 = height;
+	spec.color_attachment_count = 1;
+	spec.color_formats          = { GL_R8 };
+	spec.has_depth_attachment   = true;
+	spec.has_stencil_attachment = false;
+	spec.depth_as_texture       = true; // the format of the depth of the main pass, as the copy of it requires
+	return spec;
+}
+
 void Renderer::ensure_offscren_render_pass()
 {
 	// get the core instance and the size of the scene viewport, which the offscreen target has
@@ -1220,12 +1241,14 @@ void Renderer::ensure_offscren_render_pass()
 	// recreate the offscreen render pass with the new dimensions
 	if (width != offscreen_width || height != offscreen_height || main_render_pass->get_fbo_id() == 0)
 	{
-		// create the main render pass with the new dimensions, and the comparison pass of the Forward and Deferred Difference view
-		// (if it exists) with the same specification
+		// create the main render pass with the new dimensions, the comparison pass of the Forward and Deferred Difference view (if
+		// it exists) with the same specification, and the coverage pass of the Render Path view (if it exists) with the same size
 		const Render_Pass_Specification spec = get_scene_pass_specification(static_cast<GLuint>(width), static_cast<GLuint>(height));
 		main_render_pass->create(spec);
 		if (comparison_render_pass)
 			is_comparison_complete = comparison_render_pass->create(spec);
+		if (coverage_render_pass)
+			is_coverage_complete = coverage_render_pass->create(get_coverage_pass_specification(spec.width, spec.height));
 		offscreen_width  = width;
 		offscreen_height = height;
 
@@ -1371,6 +1394,55 @@ void Renderer::measure_path_difference()
 			  << path_difference.largest.g << ", " << path_difference.largest.b << " of 255; " << path_difference.different_pixel_count
 			  << " pixels differ, " << path_difference.large_difference_pixel_count << " by more than " << LARGE_IMAGE_DIFFERENCE
 			  << " of 255" << std::endl;
+}
+
+void Renderer::ensure_coverage_render_pass()
+{
+	// without the Render Path view, nothing reads the coverage of the transparent nodes, so the memory is given back
+	if (screen_debug_params.debug_mode != static_cast<GLuint>(Screen_Debug_Mode::RENDER_PATH))
+	{
+		if (coverage_render_pass)
+		{
+			coverage_render_pass.reset(); // its destructor releases its OpenGL objects
+			is_coverage_complete = false;
+			std::cout << "[INFO::RENDERER::ensure_coverage_render_pass] Coverage pass released (the Render Path view is no longer shown)"
+					  << std::endl;
+		}
+		return;
+	}
+
+	// the main pass recreates the coverage pass when the scene viewport changes size (see ensure_offscren_render_pass)
+	if (coverage_render_pass || offscreen_width == 0 || offscreen_height == 0)
+		return;
+	coverage_render_pass = std::make_unique<Render_Pass>();
+	is_coverage_complete = coverage_render_pass->create(get_coverage_pass_specification(offscreen_width, offscreen_height));
+	if (is_coverage_complete)
+		std::cout << "[INFO::RENDERER::ensure_coverage_render_pass] Coverage pass created: " << offscreen_width << " x " << offscreen_height
+				  << ", the pixels of the transparent objects are marked in it for the Render Path view" << std::endl;
+}
+
+void Renderer::render_coverage_pass(const std::vector<std::shared_ptr<Node>>& nodes)
+{
+	// the depth of the frame (both passes have the size of the scene viewport and the same depth format, as a copy requires), so
+	// that only what is not hidden by an opaque object is marked
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, main_render_pass->get_fbo_id());
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, coverage_render_pass->get_fbo_id());
+	const GLint width{ static_cast<GLint>(offscreen_width) }, height{ static_cast<GLint>(offscreen_height) };
+	glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+
+	// 1 everywhere (without changing the clear color of the frame), and 0 where a fragment is drawn: the blending multiplies both
+	// the color of the fragment and the value that was there by zero, so whatever the shader of the node writes marks the pixel
+	coverage_render_pass->bind();
+	const GLfloat not_covered[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
+	glClearBufferfv(GL_COLOR, 0, not_covered);
+	glBlendFunc(GL_ZERO, GL_ZERO);
+	glDepthMask(GL_FALSE); // a transparent node does not hide another one, as in the frame
+	for (const auto& node : nodes) render_node(node);
+	glDepthMask(GL_TRUE);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); // the blending of the frame (see config_opengl)
+
+	// the frame goes on in the main pass
+	main_render_pass->bind();
 }
 
 Renderer::Instancing_Counts Renderer::render_gbuffer_pass(const std::vector<std::shared_ptr<Node>>& nodes, const glm::mat4& view)
@@ -1535,6 +1607,9 @@ void Renderer::print_frame_breakdown(
 	out << "  " << ++pass << ". Light gizmos: " << counts.gizmo_count << ", in wireframe\n";
 	if (!is_deferred && gbuffer_node_count > 0)
 		out << "  " << ++pass << ". G-buffer pass of the G-buffer views: " << count(gbuffer_node_count, "object")
+			<< ", after the frame, which it does not change\n";
+	if (coverage_render_pass && is_coverage_complete)
+		out << "  " << ++pass << ". Coverage pass of the Render Path view: " << count(transparent_count, "transparent object")
 			<< ", after the frame, which it does not change\n";
 	out << "  " << ++pass << ". Composite into the scene viewport: " << get_screen_debug_mode_name(screen_debug_params.debug_mode) << "\n";
 
@@ -1763,6 +1838,14 @@ void Renderer::composite_to_screen()
 	screen_quad_shader->set_int("u_comparison_texture", static_cast<GLint>(COMPARISON_COMPOSITE_UNIT));
 	screen_quad_shader->set_float("u_difference_amplification", PATH_DIFFERENCE_AMPLIFICATION);
 
+	// bind the image of the coverage pass to the next unit (only in the Render Path view; no texture otherwise), and tell whether
+	// there is one, since sampling no texture gives 0, which would mark every pixel
+	const bool shows_coverage = coverage_render_pass && is_coverage_complete;
+	glActiveTexture(GL_TEXTURE0 + COVERAGE_COMPOSITE_UNIT);
+	glBindTexture(GL_TEXTURE_2D, shows_coverage ? coverage_render_pass->get_texture_id(0) : 0);
+	screen_quad_shader->set_int("u_transparent_coverage", static_cast<GLint>(COVERAGE_COMPOSITE_UNIT));
+	screen_quad_shader->set_bool("u_has_transparent_coverage", shows_coverage);
+
 	// bind the outline mask texture to texture unit 1 and set it as the active texture
 	glActiveTexture(GL_TEXTURE1);
 	screen_quad_shader->set_int("u_outline_mask_texture", 1);
@@ -1779,8 +1862,8 @@ void Renderer::composite_to_screen()
 	// unbind the texture to avoid accidental modifications
 	glBindTexture(GL_TEXTURE_2D, 0);
 
-	// unbind the G-buffer and the forward image, so that the next frame does not draw into textures that are still bound for
-	// sampling
+	// unbind the G-buffer, the forward image, and the coverage, so that the next frame does not draw into textures that are still
+	// bound for sampling
 	if (shows_gbuffer)
 	{
 		for (GLuint index = 0; index < std::size(gbuffer_samplers); ++index)
@@ -1793,6 +1876,12 @@ void Renderer::composite_to_screen()
 	if (shows_difference)
 	{
 		glActiveTexture(GL_TEXTURE0 + COMPARISON_COMPOSITE_UNIT);
+		glBindTexture(GL_TEXTURE_2D, 0);
+		glActiveTexture(GL_TEXTURE0);
+	}
+	if (shows_coverage)
+	{
+		glActiveTexture(GL_TEXTURE0 + COVERAGE_COMPOSITE_UNIT);
 		glBindTexture(GL_TEXTURE_2D, 0);
 		glActiveTexture(GL_TEXTURE0);
 	}

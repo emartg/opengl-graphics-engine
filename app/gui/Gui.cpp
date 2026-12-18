@@ -970,8 +970,8 @@ void GUI::draw_debug_window()
 						case Screen_Debug_Mode::RENDER_PATH:
 							ImGui::TextWrapped(
 								" The final image tinted by the path that drew each pixel: green through the G-buffer (forward while "
-								"deferred shading is off), orange forward, blue nothing (the sky or the clear color); a transparent "
-								"object shows the path of what is behind it");
+								"deferred shading is off), orange forward, blue nothing (the sky or the clear color); magenta "
+								"lines mark a transparent object, which is drawn forward too, over the color of what is behind it");
 							break;
 						case Screen_Debug_Mode::PATH_DIFFERENCE:
 						{ // the frame is drawn both ways while this view is shown, and the difference of the last frame is measured
