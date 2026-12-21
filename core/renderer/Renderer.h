@@ -533,6 +533,8 @@ protected:
 	// Releases the OpenGL objects of a dynamic env map entry
 	void release_dynamic_env_map(Dynamic_Env_Map_Entry& entry);
 	void capture_dynamic_env_map_for_model(const std::shared_ptr<Node>& model, Dynamic_Env_Map_Entry& entry);
+	// Renders the visible models of the scene (forward, both faces of the two-sided ones), except the given one, and the skybox
+	// into a face of the environment map that is being captured
 	void render_scene_for_env_map_capture(
 		const glm::mat4&             capture_view,
 		const glm::mat4&             capture_projection,
