@@ -212,6 +212,9 @@ private:
 	// Draws the difference measured in the Forward and Deferred Difference view over the scene viewport, behind the windows,
 	// while that view is shown
 	void draw_path_difference_label() const;
+	// Draws the light of the map of the Shadow Map view, with the box that the map covers and the size of its texels, over the scene
+	// viewport, behind the windows, while that view is shown
+	void draw_shadow_map_label() const;
 	// Draws a text over the scene, behind the windows, on a dark background, with its top-left corner at the given position (in
 	// the units of ImGui)
 	static void draw_scene_label(const ImVec2& position, const char* text);

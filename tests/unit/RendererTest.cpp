@@ -3,9 +3,9 @@
  * This file contains the unit tests of the Renderer class that need no OpenGL context: the size of the faces of the cube map
  * that an equirectangular (HDR) skybox is converted to, which follows the width of the image, the names of the screen debug
  * modes and of the tiles of the G-Buffer Overview, the descriptions of the render paths, the difference of two images that the
- * Forward and Deferred Difference view measures, the texture units that the renderer reserves, and the order in which the
- * transparent nodes are blended. The conversion itself needs a context, so it is covered by the smoke tests of the App, whose
- * scenes use HDR skyboxes.
+ * Forward and Deferred Difference view measures, the texture units that the renderer reserves, the order in which the
+ * transparent nodes are blended, and the nodes that the passes of the scene draw. The conversion itself needs a context, so it is
+ * covered by the smoke tests of the App, whose scenes use HDR skyboxes.
  */
 
 #include <cstdint>
@@ -22,11 +22,12 @@
 
 namespace
 {
-	// A node without geometry at a position, enough to be sorted (drawing it does nothing)
+	// A node without geometry, enough to be sorted by its position or collected by its type (drawing it does nothing)
 	class Test_Node : public Node
 	{
 	public:
 		Test_Node(const std::string& name, const glm::vec3& position) : Node(name, Node_Type::SHAPE_MODEL) { set_position(position); }
+		Test_Node(const std::string& name, Node_Type type) : Node(name, type) {}
 
 		void draw() const override {}
 		void draw(const Shader& shader) const override {}
@@ -88,15 +89,17 @@ TEST(RendererTest, EveryScreenDebugModeHasItsOwnName)
 		std::string{ Renderer::get_screen_debug_mode_name(static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE)) },
 		"Forward and Deferred Difference");
 
+	EXPECT_EQ(std::string{ Renderer::get_screen_debug_mode_name(static_cast<GLuint>(Screen_Debug_Mode::SHADOW_MAP)) }, "Shadow Map");
+
 	// the last mode is the last value of the enumeration
-	EXPECT_EQ(static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE), Renderer::SCREEN_DEBUG_MODE_COUNT - 1);
+	EXPECT_EQ(static_cast<GLuint>(Screen_Debug_Mode::SHADOW_MAP), Renderer::SCREEN_DEBUG_MODE_COUNT - 1);
 }
 
 TEST(RendererTest, OnlyTheGBufferViewsNeedTheGBuffer)
 {
 	// without deferred shading, the G-buffer pass runs only while one of these modes is shown: the views of the G-buffer, the
 	// Render Path view, which compares the depth of the G-buffer with the depth of the frame, and the Forward and Deferred
-	// Difference view, which draws the frame with deferred shading
+	// Difference view, which draws the frame with deferred shading (the Shadow Map view, after them, reads only the shadow maps)
 	for (GLuint mode = 0; mode < Renderer::SCREEN_DEBUG_MODE_COUNT + 2; ++mode)
 	{
 		const bool is_gbuffer_view = mode >= static_cast<GLuint>(Screen_Debug_Mode::GBUFFER_POSITION) &&
@@ -212,6 +215,48 @@ TEST(RendererTest, SortsTheTransparentNodesByTheirPositionInTheWorld)
 
 	Renderer::sort_back_to_front(nodes, glm::vec3{ 0.0f });
 	EXPECT_EQ(names_of(nodes), (std::vector<std::string>{ "child", "other" }));
+}
+
+TEST(RendererTest, CollectsTheNodesToDrawInTheOrderOfTheSceneGraph)
+{
+	// each node is followed by what is inside it, whatever the order of the list; a group is not drawn itself, but its children are
+	const auto group      = std::make_shared<Test_Node>("group", Node_Type::COMPOSITE_MODEL);
+	const auto first      = std::make_shared<Test_Node>("first", Node_Type::SHAPE_MODEL);
+	const auto grandchild = std::make_shared<Test_Node>("grandchild", Node_Type::SHAPE_MODEL);
+	const auto second     = std::make_shared<Test_Node>("second", Node_Type::SHAPE_MODEL);
+	const auto alone      = std::make_shared<Test_Node>("alone", Node_Type::SHAPE_MODEL);
+	group->add_child(first);
+	group->add_child(second);
+	first->add_child(grandchild);
+
+	// the list of the scene holds the nodes with a parent too, which are found once, through it
+	const std::vector<std::shared_ptr<Node>> nodes{ grandchild, group, second, nullptr, alone, first };
+	EXPECT_EQ(names_of(Renderer::collect_drawable_nodes(nodes)), (std::vector<std::string>{ "first", "grandchild", "second", "alone" }));
+	EXPECT_TRUE(Renderer::collect_drawable_nodes({}).empty());
+}
+
+TEST(RendererTest, LeavesOutTheHiddenNodesTheLightsAndTheExcludedNodeWithWhatIsInsideThem)
+{
+	const auto root  = std::make_shared<Test_Node>("root", Node_Type::SHAPE_MODEL);
+	const auto inner = std::make_shared<Test_Node>("inner", Node_Type::SHAPE_MODEL);
+	const auto child = std::make_shared<Test_Node>("child", Node_Type::SHAPE_MODEL);
+	const auto light = std::make_shared<Test_Node>("light", Node_Type::LIGHT);
+	const auto gizmo = std::make_shared<Test_Node>("gizmo", Node_Type::SHAPE_MODEL);
+	root->add_child(inner);
+	inner->add_child(child);
+	root->add_child(light);
+	light->add_child(gizmo);
+	const std::vector<std::shared_ptr<Node>> nodes{ root, inner, child, gizmo };
+	EXPECT_EQ(names_of(Renderer::collect_drawable_nodes(nodes)), (std::vector<std::string>{ "root", "inner", "child" }));
+
+	// the capture of an environment map leaves out the node whose map it is
+	EXPECT_EQ(names_of(Renderer::collect_drawable_nodes(nodes, inner.get())), (std::vector<std::string>{ "root" }));
+
+	// the children of a hidden node are hidden with it, even if they are visible themselves
+	inner->set_is_visible(false);
+	EXPECT_EQ(names_of(Renderer::collect_drawable_nodes(nodes)), (std::vector<std::string>{ "root" }));
+	root->set_is_visible(false);
+	EXPECT_TRUE(Renderer::collect_drawable_nodes(nodes).empty());
 }
 
 TEST(RendererTest, ReservesTheTextureUnitsAfterTheTextureSlots)

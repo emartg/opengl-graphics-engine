@@ -17,7 +17,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstring>
-#include <functional>
 #include <iomanip>
 #include <iterator>
 #include <map>
@@ -27,6 +26,7 @@
 #include "SKYBOX.h"      // skybox vertex data
 #include "SCREEN_QUAD.h" // screen-quad vertex data
 #include "Render_Pass.h"
+#include "Shadow_Map_Pass.h"
 #include "../Core.h"
 #include "../Node.h"
 #include "../gizmos/Line.h"
@@ -98,7 +98,8 @@ const char* Renderer::get_screen_debug_mode_name(GLuint mode)
 																 "G-Buffer Depth",
 																 "G-Buffer Overview",
 																 "Render Path",
-																 "Forward and Deferred Difference" };
+																 "Forward and Deferred Difference",
+																 "Shadow Map" };
 	return mode < SCREEN_DEBUG_MODE_COUNT ? NAMES[mode] : "Unknown";
 }
 
@@ -173,6 +174,35 @@ void Renderer::sort_back_to_front(std::vector<std::shared_ptr<Node>>& nodes, con
 	});
 }
 
+std::vector<std::shared_ptr<Node>>
+Renderer::collect_drawable_nodes(const std::vector<std::shared_ptr<Node>>& nodes, const Node* excluded_node)
+{
+	// the nodes to visit, the next one at the end: each list is added from its last node to its first, so that the nodes are
+	// visited in the order of the lists, and the children of a node just after it
+	std::vector<std::shared_ptr<Node>> drawable_nodes, pending_nodes;
+	for (auto node = nodes.rbegin(); node != nodes.rend(); ++node)
+		if (*node && !(*node)->get_parent())
+			pending_nodes.push_back(*node);
+	while (!pending_nodes.empty())
+	{
+		const auto node = pending_nodes.back();
+		pending_nodes.pop_back();
+
+		// what is inside a hidden node is hidden too, and a light in a hierarchy is drawn with the gizmos of the lights (see
+		// render_scene_passes), together with its gizmo, which is its child
+		if (!node || node.get() == excluded_node || !node->get_is_visible() || node->get_type() == Node_Type::LIGHT)
+			continue;
+
+		// a pure container has no geometry to draw
+		if (node->get_type() != Node_Type::COMPOSITE_MODEL)
+			drawable_nodes.push_back(node);
+
+		const auto children = node->get_children();
+		pending_nodes.insert(pending_nodes.end(), children.rbegin(), children.rend());
+	}
+	return drawable_nodes;
+}
+
 // Public Methods
 // --------------
 void Renderer::release_resources()
@@ -185,6 +215,8 @@ void Renderer::release_resources()
 	is_comparison_complete = false;
 	coverage_render_pass.reset();
 	is_coverage_complete = false;
+	shadow_map_pass.reset();
+	shadow_maps.clear();
 
 	// delete screen-quad GL objects if created, and reset their ids (so that they are not deleted twice)
 	if (screen_quad_ebo)
@@ -335,6 +367,7 @@ bool Renderer::set_shaders(const Shader_Library& shader_library)
 		{ "Skybox Shader", &skybox_shader },
 		{ "Equirectangular to Cubemap Shader", &equirect_to_cubemap_shader },
 		{ "Deferred Lighting Shader", &deferred_lighting_shader },
+		{ "Shadow Map Shader", &shadow_map_shader },
 	};
 
 	bool has_all_shaders = true;
@@ -354,6 +387,45 @@ std::size_t Renderer::get_render_path_node_count(Render_Path path) const
 {
 	const auto index = static_cast<std::size_t>(path);
 	return index < RENDER_PATH_COUNT ? render_path_node_counts[index] : 0;
+}
+
+std::size_t Renderer::get_shadow_map_memory_size() const
+{
+	return shadow_map_pass ? shadow_map_pass->get_memory_size() : 0;
+}
+
+const Renderer::Shadow_Map* Renderer::get_shown_shadow_map() const
+{
+	if (shadow_maps.empty())
+		return nullptr;
+	const auto chosen_map = std::find_if(shadow_maps.begin(), shadow_maps.end(), [this](const Shadow_Map& map) {
+		return map.light_id == shown_shadow_map_light_id;
+	});
+	return chosen_map != shadow_maps.end() ? &*chosen_map : &shadow_maps.front();
+}
+
+void Renderer::set_is_shadow_mapping_enabled(bool is_enabled)
+{
+	if (is_enabled == is_shadow_mapping_enabled)
+		return; // reported only when it changes
+	is_shadow_mapping_enabled = is_enabled;
+	if (is_enabled)
+		std::cout << "[INFO::RENDERER::set_is_shadow_mapping_enabled] Shadow maps on: the opaque objects are drawn into a map of "
+				  << SHADOW_MAP_SIZE << " x " << SHADOW_MAP_SIZE << " for each directional light (at most " << MAX_SHADOW_MAPS
+				  << ") before each frame" << std::endl;
+	else
+		std::cout << "[INFO::RENDERER::set_is_shadow_mapping_enabled] Shadow maps off" << std::endl;
+}
+
+void Renderer::set_shown_shadow_map_light_id(std::uint32_t light_id)
+{
+	if (light_id == shown_shadow_map_light_id)
+		return; // reported only when it changes
+	shown_shadow_map_light_id   = light_id;
+	const Shadow_Map* const map = get_shown_shadow_map();
+	std::cout << "[INFO::RENDERER::set_shown_shadow_map_light_id] The Shadow Map view shows "
+			  << (map ? "the map of the light '" + map->light_name + "'" : std::string{ "the first shadow map, once there is one" })
+			  << std::endl;
 }
 
 void Renderer::set_is_deferred_shading_enabled(bool is_enabled)
@@ -421,6 +493,11 @@ void Renderer::frame_start_config()
 	// perform all pre-render passes (cubemap generation, dynamic reflections, etc.)
 	// before binding the main render pass and setting up the main camera
 
+	// draw the shadow maps of the directional lights first, since they do not depend on the camera and serve every pass that
+	// lights the scene, the captures of the environment maps included
+	check_isolated_light();
+	update_shadow_maps();
+
 	// upload the lights of the scene to the light buffer, used by the lit shaders in every pass of the frame
 	upload_lights();
 
@@ -458,7 +535,7 @@ void Renderer::render_scene()
 
 	// ensure camera and shaders are valid before proceeding
 	if (!camera || !single_albedo_shader || !screen_quad_shader || !picking_shader || !skybox_shader || !equirect_to_cubemap_shader ||
-		!deferred_lighting_shader)
+		!deferred_lighting_shader || !shadow_map_shader)
 	{ // if any of them are null, print an error message and return
 		std::cerr << "[ERROR::RENDERER::render_scene] Camera or shaders aren't set up correctly" << std::endl;
 		return;
@@ -490,37 +567,8 @@ void Renderer::render_scene()
 		}
 	}
 
-	// flatten scene graph into a single list of drawable nodes
-	std::vector<std::shared_ptr<Node>> drawable_nodes;
-	auto&                              all_nodes = node_manager->get_nodes(Node_Type::MODEL);
-
-	// define a recursive lambda function to traverse the scene graph and collect drawable nodes,
-	// which are nodes that are visible and not pure containers (i.e., they have geometry to render)
-	std::function<void(const std::shared_ptr<Node>&)> collect_drawable_nodes = [&](const std::shared_ptr<Node>& node) {
-		if (!node)
-			return; // if the node is null, return
-		if (!node->get_is_visible())
-			return; // skip invisible nodes
-
-		// a light in a hierarchy is drawn with the gizmos of the lights (see render_scene_passes), together with its gizmo, which is
-		// its child
-		if (node->get_type() == Node_Type::LIGHT)
-			return;
-
-		// if the node is not a pure container, add it to the list of drawables
-		if (node->get_type() != Node_Type::COMPOSITE_MODEL)
-			drawable_nodes.push_back(node);
-
-		// recursively collect drawable nodes from the children of the current node
-		for (const auto& child : node->get_children()) collect_drawable_nodes(child);
-	};
-
-	// start collecting drawable nodes from all root nodes in the scene graph
-	for (const auto& node : all_nodes)
-	{
-		if (node && !node->get_parent())
-			collect_drawable_nodes(node);
-	}
+	// flatten the scene graph into a single list of drawable nodes: those that are visible and have geometry to render
+	std::vector<std::shared_ptr<Node>> drawable_nodes = collect_drawable_nodes(node_manager->get_nodes(Node_Type::MODEL));
 
 	// frustum culling: skip the nodes whose bounding box is completely outside the camera's view
 	// (nodes without a valid bounding box, i.e., without meshes, are kept, since they cannot be tested)
@@ -769,8 +817,8 @@ void Renderer::render_node(const std::shared_ptr<Node>& node, Draw_Stage stage)
 	if (!node->get_is_visible())
 		return; // if the node is not visible, skip rendering
 
-	// a gizmo is drawn forward only (it has no material, see get_render_path)
-	if (stage == Draw_Stage::GBUFFER && node->get_gizmo_type() != Gizmo_Type::NONE)
+	// a gizmo is drawn forward only (it has no material, see get_render_path, and casts no shadow, see is_shadow_caster)
+	if (stage != Draw_Stage::FORWARD && node->get_gizmo_type() != Gizmo_Type::NONE)
 		return;
 
 	// handle two-sided nodes by disabling face culling temporarily if needed
@@ -872,8 +920,21 @@ Render_Path Renderer::get_render_path(const Node& node) const
 	return Render_Path::DEFERRED;
 }
 
+bool Renderer::is_shadow_caster(const Node& node) const
+{
+	return node.get_gizmo_type() == Gizmo_Type::NONE && node.get_local_bounding_box().is_valid() && !is_transparent(node);
+}
+
 const Shader* Renderer::bind_material(const Material& material, const Node& node, Draw_Stage stage) const
 {
+	// a shadow map holds only depths, so one program draws every material, and it needs only the place of the node
+	if (stage == Draw_Stage::SHADOW)
+	{
+		shadow_map_shader->use();
+		shadow_map_shader->set_mat4("u_model", node.get_world_model_matrix());
+		return shadow_map_shader.get();
+	}
+
 	if (!material.get_shader())
 	{ // if the material has no shader, print an error message and return
 		std::cerr << "[ERROR::RENDERER::bind_material] The material " << material.get_name() << " has no shader" << std::endl;
@@ -964,6 +1025,130 @@ void Renderer::draw_model_meshes(const Node& node, Draw_Stage stage) const
 	}
 }
 
+void Renderer::check_isolated_light()
+{
+	if (isolated_light_id == 0)
+		return;
+	const auto& light_nodes = Core::get_instance()->get_node_manager()->get_nodes(Node_Type::LIGHT);
+	if (std::any_of(light_nodes.begin(), light_nodes.end(), [this](const std::shared_ptr<Node>& node) {
+			return node && node->get_id() == isolated_light_id;
+		}))
+		return;
+	isolated_light_id = 0;
+	std::cout << "[INFO::RENDERER::check_isolated_light] The isolated light is no longer in the scene, so every light lights the frame"
+			  << std::endl;
+}
+
+void Renderer::update_shadow_maps()
+{
+	shadow_maps.clear();
+	shadow_caster_count          = 0;
+	shadow_instancing_counts     = Instancing_Counts{};
+	shadowless_transparent_count = 0;
+
+	// releases the maps (if any) because of the given reason
+	const auto release_maps = [this](const char* reason) {
+		if (!shadow_map_pass)
+			return;
+		shadow_map_pass.reset(); // its destructor releases its OpenGL objects
+		std::cout << "[INFO::RENDERER::update_shadow_maps] Shadow maps released (" << reason << ")" << std::endl;
+	};
+
+	// nothing reads the maps, so their memory is given back
+	if (!is_shadow_mapping_enabled && screen_debug_params.debug_mode != static_cast<GLuint>(Screen_Debug_Mode::SHADOW_MAP))
+	{
+		shadowless_light_count = 0;
+		release_maps("the shadows are off and the Shadow Map view is not shown");
+		return;
+	}
+
+	// the nodes that cast a shadow, with their bounding boxes; they are not culled with the view of the camera, since the shadow of
+	// a node that the camera does not see can still fall on what it sees
+	const auto&                        node_manager = Core::get_instance()->get_node_manager();
+	std::vector<std::shared_ptr<Node>> casters;
+	std::vector<Bounding_Box>          caster_boxes;
+	for (const auto& node : collect_drawable_nodes(node_manager->get_nodes(Node_Type::MODEL)))
+	{
+		if (is_shadow_caster(*node))
+		{
+			casters.push_back(node);
+			caster_boxes.push_back(node->get_world_bounding_box());
+		}
+		else if (is_transparent(*node))
+			++shadowless_transparent_count;
+	}
+
+	// a map for each directional light that lights the frame (see upload_lights), up to the limit, fitted to all the casters
+	std::size_t excess_light_count{ 0 };
+	for (const auto& node : node_manager->get_nodes(Node_Type::LIGHT))
+	{
+		const auto light = dynamic_cast<const Directional_Light*>(node.get());
+		if (!light || (isolated_light_id != 0 && light->get_id() != isolated_light_id))
+			continue;
+		const auto projection = Shadow_Projection::fit(light->get_direction_in_world(), caster_boxes, SHADOW_MAP_SIZE);
+		if (!projection)
+			continue; // nothing casts a shadow, or the direction is not one
+		if (shadow_maps.size() < MAX_SHADOW_MAPS)
+			shadow_maps.push_back(Shadow_Map{ light->get_id(), light->get_name(), *projection });
+		else
+			++excess_light_count;
+	}
+	if (excess_light_count != shadowless_light_count)
+	{ // reported only when it changes
+		shadowless_light_count = excess_light_count;
+		if (excess_light_count > 0)
+			std::cerr << "[WARNING::RENDERER::update_shadow_maps] Only " << MAX_SHADOW_MAPS
+					  << " directional lights can have a shadow map; directional lights without one: " << excess_light_count << std::endl;
+	}
+	if (shadow_maps.empty())
+	{
+		release_maps("no directional light lights the frame, or nothing casts a shadow");
+		return;
+	}
+
+	// a layer of the texture for each map
+	const GLuint layer_count = static_cast<GLuint>(shadow_maps.size());
+	if (!shadow_map_pass)
+		shadow_map_pass = std::make_unique<Shadow_Map_Pass>();
+	if (shadow_map_pass->get_layer_count() != layer_count)
+	{
+		if (shadow_map_pass->create(SHADOW_MAP_SIZE, layer_count))
+			std::cout << "[INFO::RENDERER::update_shadow_maps] Shadow maps created: " << layer_count << " of " << SHADOW_MAP_SIZE << " x "
+					  << SHADOW_MAP_SIZE << ", 24-bit depth, " << shadow_map_pass->get_memory_size() / (1024 * 1024) << " MB" << std::endl;
+		else // reported once: the maps are created again only when their number changes
+			std::cerr << "[ERROR::RENDERER::update_shadow_maps] The shadow maps cannot be drawn into, so the frame has no shadows"
+					  << std::endl;
+	}
+	if (!shadow_map_pass->get_is_complete())
+	{
+		shadow_maps.clear();
+		return;
+	}
+
+	// save the framebuffer, the viewport, and the face culling, so that they can be restored later
+	GLint previous_framebuffer{ 0 }, previous_viewport[4]{};
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous_framebuffer);
+	glGetIntegerv(GL_VIEWPORT, previous_viewport);
+	const GLboolean was_culling = glIsEnabled(GL_CULL_FACE);
+
+	// draw the casters into the map of each light, both faces of every triangle: a plane or an open model casts a shadow whichever
+	// of its faces looks at the light
+	glDisable(GL_CULL_FACE);
+	for (GLuint layer = 0; layer < layer_count; ++layer)
+	{
+		shadow_map_pass->bind_layer(layer);
+		shadow_map_shader->use();
+		shadow_map_shader->set_mat4("u_shadow_matrix", shadow_maps[layer].projection.get_matrix());
+		shadow_instancing_counts = render_opaque_nodes(casters, Draw_Stage::SHADOW); // the same ones for every light
+	}
+	shadow_caster_count = casters.size();
+
+	if (was_culling)
+		glEnable(GL_CULL_FACE);
+	glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous_framebuffer));
+	glViewport(previous_viewport[0], previous_viewport[1], previous_viewport[2], previous_viewport[3]);
+}
+
 void Renderer::upload_lights()
 {
 	// light data, laid out as the Light_Data struct of the lit shaders (std430: each vec4 takes 16 bytes)
@@ -984,17 +1169,8 @@ void Renderer::upload_lights()
 	constexpr float POINT_LIGHT{ 1.0f };
 	constexpr float SPOTLIGHT{ 2.0f };
 
-	// with a light isolated, only that light is uploaded (see set_isolated_light_id); a light that no longer exists (e.g., it was
-	// deleted) gives the frame back to every light
+	// with a light isolated, only that light is uploaded (see set_isolated_light_id and check_isolated_light)
 	const auto& light_nodes = Core::get_instance()->get_node_manager()->get_nodes(Node_Type::LIGHT);
-	if (isolated_light_id != 0 && std::none_of(light_nodes.begin(), light_nodes.end(), [this](const std::shared_ptr<Node>& node) {
-			return node && node->get_id() == isolated_light_id;
-		}))
-	{
-		isolated_light_id = 0;
-		std::cout << "[INFO::RENDERER::upload_lights] The isolated light is no longer in the scene, so every light lights the frame"
-				  << std::endl;
-	}
 
 	// gather the lights sorted by type (directional lights, point lights, and spotlights, in their order within the
 	// scene), so that the shaders accumulate their contributions in the same order as before
@@ -1171,11 +1347,14 @@ Renderer::Instancing_Counts Renderer::render_opaque_nodes(const std::vector<std:
 		glVertexAttribDivisor(7, 1);
 
 		// draw all the instances with a single draw call, with the program of the stage (the G-buffer variant has the same
-		// vertex stage, so it reads the same per-instance attributes)
-		const Shader* shader =
-			stage == Draw_Stage::GBUFFER ? group.material->get_shader()->get_gbuffer_variant() : group.material->get_shader().get();
+		// vertex stage, so it reads the same per-instance attributes; the Shadow Map Shader reads their matrices, and needs no
+		// values of the material)
+		const Shader* shader = stage == Draw_Stage::SHADOW ? shadow_map_shader.get()
+			: stage == Draw_Stage::GBUFFER                 ? group.material->get_shader()->get_gbuffer_variant()
+														   : group.material->get_shader().get();
 		shader->use();
-		group.material->apply_to(*shader);
+		if (stage != Draw_Stage::SHADOW)
+			group.material->apply_to(*shader);
 		shader->set_bool("u_instanced", GL_TRUE);
 		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 		glDrawElementsInstanced(
@@ -1578,6 +1757,9 @@ void Renderer::print_frame_breakdown(
 	const std::size_t deferred_count    = path_count(Render_Path::DEFERRED);
 	const std::size_t transparent_count = path_count(Render_Path::FORWARD_TRANSPARENT);
 	const std::size_t opaque_count      = nodes.size() - transparent_count;
+	// the drawn nodes that cast shadows (the other casters are outside the view)
+	const std::size_t drawn_caster_count = static_cast<std::size_t>(
+		std::count_if(nodes.begin(), nodes.end(), [this](const std::shared_ptr<Node>& node) { return is_shadow_caster(*node); }));
 
 	// the passes, in the order of the frame (the picking pass of a click and the outline mask of the selection, drawn by the
 	// selection manager, are left out)
@@ -1588,6 +1770,20 @@ void Renderer::print_frame_breakdown(
 											  : "off")
 		<< ", scene viewport " << offscreen_width << " x " << offscreen_height << "\n";
 	int pass{ 0 };
+	if (!shadow_maps.empty())
+	{
+		out << "  " << ++pass << ". Shadow maps: " << shadow_maps.size() << " of " << SHADOW_MAP_SIZE << " x " << SHADOW_MAP_SIZE
+			<< ", each with " << count(shadow_caster_count, "object") << " (" << instancing(shadow_instancing_counts) << "; "
+			<< shadow_caster_count - drawn_caster_count << " outside the view); "
+			<< count(shadowless_transparent_count, "transparent object") << " left out\n";
+		for (const Shadow_Map& map : shadow_maps)
+			out << "     " << map.light_name << ": a box of " << map.projection.get_side() << " x " << map.projection.get_side() << " x "
+				<< map.projection.get_depth() << " units, texels of " << map.projection.get_texel_size() << " units\n";
+		if (shadowless_light_count > 0)
+			out << "     " << count(shadowless_light_count, "more directional light") << " without a map\n";
+	}
+	else if (is_shadow_mapping_enabled)
+		out << "  " << ++pass << ". Shadow maps: none (no directional light lights the frame, or nothing casts a shadow)\n";
 	out << "  " << ++pass << ". Light buffer: " << count(light_count_last_frame, "light")
 		<< (isolated_light_id != 0 ? " (an isolated light)" : "") << "\n";
 	if (!dynamic_env_maps.empty())
@@ -1849,6 +2045,16 @@ void Renderer::composite_to_screen()
 	screen_quad_shader->set_int("u_transparent_coverage", static_cast<GLint>(COVERAGE_COMPOSITE_UNIT));
 	screen_quad_shader->set_bool("u_has_transparent_coverage", shows_coverage);
 
+	// bind the shadow maps to the unit after it, with the sampler that reads their depths without comparing them (only in the Shadow
+	// Map view; no texture otherwise), and give the layer of the map to show (-1 for none). The unit is always set, since the maps
+	// are another type of texture, which cannot share a unit with the others
+	const Shadow_Map* const shown_shadow_map =
+		screen_debug_params.debug_mode == static_cast<GLuint>(Screen_Debug_Mode::SHADOW_MAP) ? get_shown_shadow_map() : nullptr;
+	glBindTextureUnit(SHADOW_MAP_COMPOSITE_UNIT, shown_shadow_map ? shadow_map_pass->get_texture_id() : 0);
+	glBindSampler(SHADOW_MAP_COMPOSITE_UNIT, shown_shadow_map ? shadow_map_pass->get_depth_sampler_id() : 0);
+	screen_quad_shader->set_int("u_shadow_maps", static_cast<GLint>(SHADOW_MAP_COMPOSITE_UNIT));
+	screen_quad_shader->set_int("u_shadow_map_layer", shown_shadow_map ? static_cast<GLint>(shown_shadow_map - shadow_maps.data()) : -1);
+
 	// bind the outline mask texture to texture unit 1 and set it as the active texture
 	glActiveTexture(GL_TEXTURE1);
 	screen_quad_shader->set_int("u_outline_mask_texture", 1);
@@ -1865,8 +2071,8 @@ void Renderer::composite_to_screen()
 	// unbind the texture to avoid accidental modifications
 	glBindTexture(GL_TEXTURE_2D, 0);
 
-	// unbind the G-buffer, the forward image, and the coverage, so that the next frame does not draw into textures that are still
-	// bound for sampling
+	// unbind the G-buffer, the forward image, the coverage, and the shadow maps, so that the next frame does not draw into textures
+	// that are still bound for sampling (and no texture of a material is read with the sampler of the shadow maps)
 	if (shows_gbuffer)
 	{
 		for (GLuint index = 0; index < std::size(gbuffer_samplers); ++index)
@@ -1887,6 +2093,11 @@ void Renderer::composite_to_screen()
 		glActiveTexture(GL_TEXTURE0 + COVERAGE_COMPOSITE_UNIT);
 		glBindTexture(GL_TEXTURE_2D, 0);
 		glActiveTexture(GL_TEXTURE0);
+	}
+	if (shown_shadow_map)
+	{
+		glBindTextureUnit(SHADOW_MAP_COMPOSITE_UNIT, 0);
+		glBindSampler(SHADOW_MAP_COMPOSITE_UNIT, 0);
 	}
 
 	glEnable(GL_DEPTH_TEST); // re-enable the depth test for subsequent rendering
@@ -2367,25 +2578,15 @@ void Renderer::render_scene_for_env_map_capture(
 	// the lights are read from the light buffer, uploaded once per frame by upload_lights() in world space,
 	// and transformed to view space by the shaders with the capture view matrix
 
-	// render every visible model of the scene once (in a depth-first traversal from the root models), except the
-	// excluded model (the one whose environment map is being captured) and the gizmos; an invisible model hides its
-	// children too, as in the main pass, so that a reflection shows what the scene shows; the transparent models are kept for
-	// after the skybox
+	// render the drawable models of the scene, as the main pass finds them, so that a reflection shows what the scene shows,
+	// except the excluded model (the one whose environment map is being captured) and the gizmos; the transparent models are kept
+	// for after the skybox
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-	std::vector<std::shared_ptr<Node>> stack, transparent_models;
-	for (const auto& node : node_manager->get_nodes(Node_Type::MODEL))
-		if (node && !node->get_parent())
-			stack.push_back(node);
-	while (!stack.empty())
+	std::vector<std::shared_ptr<Node>> transparent_models;
+	for (const auto& model : collect_drawable_nodes(node_manager->get_nodes(Node_Type::MODEL), exclude_model.get()))
 	{
-		const auto model = stack.back();
-		stack.pop_back();
-		if (!model || model == exclude_model || !model->get_is_visible() || model->get_gizmo_type() != Gizmo_Type::NONE)
+		if (model->get_gizmo_type() != Gizmo_Type::NONE)
 			continue;
-
-		// visit the children later
-		const auto children = model->get_children();
-		stack.insert(stack.end(), children.begin(), children.end());
 
 		// render the model's own meshes (if any) with their materials, both faces of a two-sided model (e.g., a plane, which
 		// the capture may see from its back face)

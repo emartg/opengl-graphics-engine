@@ -119,6 +119,7 @@ void GUI::draw()
 	draw_gui_windows();             // draw the GUI windows (information, settings, and create Windows)
 	draw_gbuffer_overview_labels(); // the names of the tiles of the G-Buffer Overview (only while it is shown)
 	draw_path_difference_label();   // the difference of the Forward and Deferred Difference view (only while it is shown)
+	draw_shadow_map_label();        // the light and the box of the map of the Shadow Map view (only while it is shown)
 	handle_gui_input();             // handle ImGui input (mouse and keyboard)
 }
 
@@ -895,6 +896,19 @@ void GUI::draw_debug_window()
 		else
 			ImGui::TextWrapped("G-Buffer: none (only with deferred shading or a G-buffer view)");
 
+		// display the shadow maps, which exist only while the shadows are on or the Shadow Map view is shown
+		if (!renderer->get_shadow_maps().empty())
+			ImGui::TextWrapped(
+				"Shadow Maps: %zu (%zu objects, %.0f MB)",
+				renderer->get_shadow_maps().size(),
+				renderer->get_shadow_caster_count(),
+				renderer->get_shadow_map_memory_size() / (1024.0 * 1024.0));
+		else
+			ImGui::TextWrapped(
+				"Shadow Maps: none (%s)",
+				renderer->get_is_shadow_mapping_enabled() ? "no directional light lights the frame, or nothing casts a shadow"
+														  : "the shadows are off");
+
 		// display the number of lights in the light buffer, and the isolated light (if any), found by its identifier
 		const auto& light_nodes    = Core::get_instance()->get_node_manager()->get_nodes(Node_Type::LIGHT);
 		const auto  isolated_light = std::find_if(light_nodes.begin(), light_nodes.end(), [&renderer](const std::shared_ptr<Node>& node) {
@@ -934,6 +948,11 @@ void GUI::draw_debug_window()
 					params.grid_line_color.r,
 					params.grid_line_color.g,
 					params.grid_line_color.b);
+				break;
+			case static_cast<int>(Screen_Debug_Mode::SHADOW_MAP):
+				ImGui::TextWrapped(
+					" The depths of the scene seen from a directional light: near dark, far light, and white where nothing casts a "
+					"shadow; the maps are drawn while this view is shown, also with the shadows off");
 				break;
 			default:
 				if (Renderer::is_gbuffer_debug_mode(static_cast<GLuint>(debug_mode_idx)))
@@ -1033,6 +1052,12 @@ void GUI::draw_debug_window()
 		ImGui::SetItemTooltip(
 			"The opaque objects whose shaders have a G-buffer stage are drawn into the G-buffer and lit once per pixel; the others "
 			"are drawn forward");
+
+		// toggle the shadow maps of the directional lights
+		bool is_shadow_mapping_checked = renderer->get_is_shadow_mapping_enabled();
+		if (ImGui::Checkbox("Shadows", &is_shadow_mapping_checked))
+			renderer->set_is_shadow_mapping_enabled(is_shadow_mapping_checked);
+		ImGui::SetItemTooltip("The shadow maps of the directional lights are drawn before each frame; the lighting does not use them yet");
 
 		// the light that alone lights the frame, in both paths (to follow the lighting light by light), or every light
 		ImGui::Text("Light Isolation");
@@ -1178,6 +1203,28 @@ void GUI::draw_debug_window()
 					params_changed = true; // mark the params as changed
 			}
 			break;
+			case static_cast<int>(Screen_Debug_Mode::SHADOW_MAP): // Shadow Map view
+			{                                                     // draw a combo box to choose the light whose map is shown
+				const Renderer::Shadow_Map* shown_map = renderer->get_shown_shadow_map();
+				ImGui::Text(" Light");
+				ImGui::SameLine(); // keep the combo box on the same line as the label
+				ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+				if (ImGui::BeginCombo("##ShadowMapLight", shown_map ? shown_map->light_name.c_str() : "None"))
+				{
+					for (const Renderer::Shadow_Map& map : renderer->get_shadow_maps())
+					{
+						ImGui::PushID(static_cast<int>(map.light_id)); // two lights can have the same name
+						const bool is_selected = shown_map == &map;
+						if (ImGui::Selectable(map.light_name.c_str(), is_selected))
+							renderer->set_shown_shadow_map_light_id(map.light_id);
+						if (is_selected)
+							ImGui::SetItemDefaultFocus();
+						ImGui::PopID();
+					}
+					ImGui::EndCombo();
+				}
+			}
+			break;
 			default:
 				// the G-buffer views have no controls
 				if (!Renderer::is_gbuffer_debug_mode(static_cast<GLuint>(debug_mode_idx)))
@@ -1290,6 +1337,28 @@ void GUI::draw_path_difference_label() const
 	const ImGuiIO&       io{ ImGui::GetIO() };
 	const Scene_Viewport viewport{ core->get_scene_viewport() };
 	draw_scene_label(ImVec2{ viewport.x / io.DisplayFramebufferScale.x + 6.0f, viewport.y / io.DisplayFramebufferScale.y + 5.0f }, text);
+}
+
+void GUI::draw_shadow_map_label() const
+{
+	auto core     = Core::get_instance();
+	auto renderer = core->get_renderer();
+	if (renderer->get_screen_debug_params().debug_mode != static_cast<GLuint>(Screen_Debug_Mode::SHADOW_MAP))
+		return;
+
+	// the map of the last frame, at the top-left corner of the scene viewport (in pixels of the framebuffer, which ImGui measures in
+	// its own units)
+	std::ostringstream text;
+	if (const Renderer::Shadow_Map* map = renderer->get_shown_shadow_map())
+		text << map->light_name << ": a box of " << map->projection.get_side() << " x " << map->projection.get_side() << " x "
+			 << map->projection.get_depth() << " units, texels of " << map->projection.get_texel_size() << " units";
+	else
+		text << "No shadow map: no directional light lights the frame, or nothing casts a shadow";
+	const ImGuiIO&       io{ ImGui::GetIO() };
+	const Scene_Viewport viewport{ core->get_scene_viewport() };
+	draw_scene_label(
+		ImVec2{ viewport.x / io.DisplayFramebufferScale.x + 6.0f, viewport.y / io.DisplayFramebufferScale.y + 5.0f },
+		text.str().c_str());
 }
 
 void GUI::draw_scene_label(const ImVec2& position, const char* text)
