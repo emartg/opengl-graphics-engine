@@ -167,6 +167,12 @@ public:
 	// by which the Forward and Deferred Difference view multiplies the difference, so that the small ones can be seen
 	static constexpr GLuint  LARGE_IMAGE_DIFFERENCE{ 2 };
 	static constexpr GLfloat PATH_DIFFERENCE_AMPLIFICATION{ 16.0f };
+	// texture units that the renderer reserves in every shader, after the units of the materials' texture slots (which are
+	// limited to Shader_Library::MAX_TEXTURE_SLOTS, so that a slot never shares a unit with them): the shadow maps of the
+	// directional lights, and the environment map of a material (the skybox or a dynamic cubemap). A shader of an application
+	// leaves them to the renderer
+	static constexpr GLuint SHADOW_MAP_UNIT{ 14 };
+	static constexpr GLuint ENVIRONMENT_MAP_UNIT{ 15 };
 
 	// Public Methods
 	// --------------
@@ -427,12 +433,10 @@ protected:
 		bool   initialized{ false };
 		bool   has_prev_cubemap{ false }; // indicates if prev_cubemap_tex_id is valid (rendered at least once)
 	};
-	// map of dynamic env maps by node id, kept in sync with the nodes drawn with a dynamic environment material
+	// map of dynamic env maps by node id, kept in sync with the nodes drawn with a dynamic environment material (on the texture
+	// unit ENVIRONMENT_MAP_UNIT)
 	std::unordered_map<std::uint32_t, Dynamic_Env_Map_Entry> dynamic_env_maps;
-	// texture unit of the environment maps, after the units of the materials' texture slots (which are limited to
-	// Shader_Library::MAX_TEXTURE_SLOTS, so that the environment map never shares a unit with a slot)
-	static constexpr GLuint ENVIRONMENT_MAP_UNIT{ 15 };
-	bool                    is_capturing_dynamic_env_map{ false }; // flag to prevent recursion during dynamic env map capture
+	bool is_capturing_dynamic_env_map{ false }; // flag to prevent recursion during dynamic env map capture
 
 	// Protected Methods
 	// -----------------
