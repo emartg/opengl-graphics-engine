@@ -29,11 +29,14 @@
 #include <glad/glad.h> // holds all OpenGL type declarations
 #include <glm/glm.hpp>
 
+#include "../utils/geometry/Shadow_Projection.h"
+
 // Forward declaration of classes to avoid cyclic includes and allow virtual interfaces and pointers
 class Core;
 class Node;
 class Render_Pass;
 struct Render_Pass_Specification;
+class Shadow_Map_Pass;
 class Shader;
 class Shader_Library;
 class Material;
@@ -57,7 +60,8 @@ enum class Buffer_Type
 // them side by side in a grid of tiles (GBUFFER_OVERVIEW, see Renderer::get_gbuffer_overview_tile_name); the Render Path view
 // tints the final image by the path that drew each pixel (see Render_Path), from the depth of the G-buffer and of the frame, and
 // marks the pixels that the transparent nodes cover; the Forward and Deferred Difference view draws the frame both ways and shows
-// their difference (see Renderer::get_path_difference)
+// their difference (see Renderer::get_path_difference); the Shadow Map view shows the shadow map of a directional light (see
+// Renderer::get_shown_shadow_map)
 enum class Screen_Debug_Mode : GLuint
 {
 	NORMAL = 0,
@@ -73,7 +77,8 @@ enum class Screen_Debug_Mode : GLuint
 	GBUFFER_DEPTH,
 	GBUFFER_OVERVIEW,
 	RENDER_PATH,
-	PATH_DIFFERENCE
+	PATH_DIFFERENCE,
+	SHADOW_MAP
 };
 
 // How a node is drawn (see Renderer::get_render_path): through the G-buffer of deferred shading (while deferred shading is on,
@@ -110,6 +115,13 @@ public:
 		std::size_t different_pixel_count{ 0 };        // pixels with a channel that differs
 		std::size_t large_difference_pixel_count{ 0 }; // pixels with a channel that differs by more than LARGE_IMAGE_DIFFERENCE
 		std::size_t pixel_count{ 0 };                  // pixels compared (0 when the images were not compared)
+	};
+	// Struct that describes the shadow map of a directional light (see get_shadow_maps)
+	struct Shadow_Map
+	{
+		std::uint32_t     light_id{ 0 }; // identifier of the light (see Node::get_id)
+		std::string       light_name;
+		Shadow_Projection projection; // the box that the map covers
 	};
 
 	// Constructor
@@ -150,6 +162,11 @@ public:
 	// Sorts the nodes from the farthest to the nearest to a point in world space (the camera, or the center of an environment map),
 	// by their world positions: the order in which the transparent nodes are blended
 	static void sort_back_to_front(std::vector<std::shared_ptr<Node>>& nodes, const glm::vec3& viewpoint);
+	// Returns the nodes that a pass of the scene can draw, found from the nodes of the list without a parent (the others are found
+	// through theirs) in depth-first order: a hidden node is left out with everything inside it, and so are a light (the gizmos are
+	// drawn apart) and the excluded node, if one is given; a group has nothing to draw itself, so only what is inside it is returned
+	static std::vector<std::shared_ptr<Node>>
+	collect_drawable_nodes(const std::vector<std::shared_ptr<Node>>& nodes, const Node* excluded_node = nullptr);
 
 	// Public Constants
 	// ----------------
@@ -157,7 +174,7 @@ public:
 	static constexpr GLuint MIN_SKYBOX_FACE_SIZE{ 64 };
 	static constexpr GLuint MAX_SKYBOX_FACE_SIZE{ 4096 };
 	// number of screen debug modes (the values of Screen_Debug_Mode go from 0 to this number minus 1)
-	static constexpr GLuint SCREEN_DEBUG_MODE_COUNT{ 14 };
+	static constexpr GLuint SCREEN_DEBUG_MODE_COUNT{ 15 };
 	// color attachments of the G-buffer: the position, the normal, the albedo, and the specular color with the shininess, all
 	// in view space, as resources/shaders/include/gbuffer.glsl writes them
 	static constexpr GLuint GBUFFER_ATTACHMENT_COUNT{ 4 };
@@ -176,6 +193,9 @@ public:
 	// leaves them to the renderer
 	static constexpr GLuint SHADOW_MAP_UNIT{ 14 };
 	static constexpr GLuint ENVIRONMENT_MAP_UNIT{ 15 };
+	// width and height of a shadow map, in texels, and largest number of directional lights that have one
+	static constexpr GLuint      SHADOW_MAP_SIZE{ 2048 };
+	static constexpr std::size_t MAX_SHADOW_MAPS{ 4 };
 
 	// Public Methods
 	// --------------
@@ -231,6 +251,20 @@ public:
 	// not; the light gizmos count as Render_Path::FORWARD_GIZMO)
 	std::size_t get_render_path_node_count(Render_Path path) const;
 
+	// whether the shadow maps of the directional lights are drawn before each frame (off by default). They are also drawn while the
+	// Shadow Map view is shown, so that it always has a map to show. The lit shaders do not read them yet
+	bool get_is_shadow_mapping_enabled() const { return is_shadow_mapping_enabled; }
+	// the shadow maps drawn for the last frame, one for each directional light (the first MAX_SHADOW_MAPS of the scene, or only the
+	// isolated light, see set_isolated_light_id), in the order of their layers in the texture; a light has none when nothing casts
+	// a shadow or its direction is not one
+	const std::vector<Shadow_Map>& get_shadow_maps() const { return shadow_maps; }
+	// number of nodes drawn into each shadow map for the last frame (see is_shadow_caster), and memory of the maps, in bytes
+	std::size_t get_shadow_caster_count() const { return shadow_caster_count; }
+	std::size_t get_shadow_map_memory_size() const;
+	// the map that the Shadow Map view shows: the one of the light chosen with set_shown_shadow_map_light_id, or the first one if
+	// that light has none; nullptr without maps
+	const Shadow_Map* get_shown_shadow_map() const;
+
 	// Returns the depth of the scene at a pixel of the scene viewport (measured from its top-left corner), as the depth buffer of
 	// the last rendered frame stores it (0 at the near plane, 1 at the far plane, and 1 where nothing was drawn or only the sky), or
 	// nothing when the pixel is outside the image or no frame was rendered yet. The image is the one of the last frame until the
@@ -249,6 +283,9 @@ public:
 	// that draws it has a G-buffer stage that works and reads no opacity below 1 from the material's textures (the channels
 	// that the shader's descriptor gives as "opacity_channels"); forward otherwise, with the reason
 	Render_Path get_render_path(const Node& node) const;
+	// Returns true if the node is drawn into the shadow maps: it has geometry, and it is not a gizmo nor transparent (the shadow
+	// of a transparent object would be as dark as the one of an opaque object)
+	bool is_shadow_caster(const Node& node) const;
 
 	// the G-buffer of deferred shading, which exists only while deferred shading is on or a G-buffer view is shown (see
 	// is_gbuffer_debug_mode): its width and height (0 without one), the memory of its attachments in bytes, and the distances
@@ -280,6 +317,10 @@ public:
 	// (only that light is uploaded to the light buffer), or every light with 0, and reports a change in the console. A light that
 	// no longer exists gives the frame back to every light
 	void set_isolated_light_id(std::uint32_t light_id);
+	// Turns the shadow maps on or off (see get_is_shadow_mapping_enabled), and reports a change in the console
+	void set_is_shadow_mapping_enabled(bool is_enabled);
+	// Chooses the light whose map the Shadow Map view shows (0 for the first map), and reports a change in the console
+	void set_shown_shadow_map_light_id(std::uint32_t light_id);
 	// Prints, once, the passes of the next frame in order and each drawn node with its render path, then the totals
 	void request_frame_breakdown() { is_frame_breakdown_requested = true; }
 
@@ -307,12 +348,14 @@ public:
 protected:
 	// Protected Types
 	// ---------------
-	// Program that draws the meshes of a material: its shader (forward, lit and blended into the main pass), or the G-buffer
-	// variant of its shader (written into the G-buffer, see Shader::get_gbuffer_variant)
+	// Program that draws the meshes of a material: its shader (forward, lit and blended into the main pass), the G-buffer
+	// variant of its shader (written into the G-buffer, see Shader::get_gbuffer_variant), or the Shadow Map Shader, the same one
+	// for every material (only the depths are drawn, into a shadow map)
 	enum class Draw_Stage
 	{
 		FORWARD,
-		GBUFFER
+		GBUFFER,
+		SHADOW
 	};
 	// Numbers of nodes drawn with instancing, and of the instanced draw calls used for them, by a call of render_opaque_nodes
 	struct Instancing_Counts
@@ -349,6 +392,7 @@ protected:
 	std::shared_ptr<Shader> skybox_shader;
 	std::shared_ptr<Shader> equirect_to_cubemap_shader;
 	std::shared_ptr<Shader> deferred_lighting_shader;
+	std::shared_ptr<Shader> shadow_map_shader;
 
 	// buffers for the screen quad (for rendering the offscreen texture to the screen)
 	GLuint screen_quad_vao{}, screen_quad_vbo{}, screen_quad_ebo{};
@@ -414,6 +458,21 @@ protected:
 	bool                         is_coverage_complete{ false };
 	static constexpr GLuint      COVERAGE_COMPOSITE_UNIT{ COMPARISON_COMPOSITE_UNIT + 1 };
 
+	// shadow maps of the directional lights (see get_is_shadow_mapping_enabled): their OpenGL objects, created only while the maps
+	// are drawn, with a layer for each of them; the maps and the counts of the last frame (the nodes drawn into each map, those of
+	// them drawn with instancing, the transparent nodes left out, and the lights left without a map because there are too many);
+	// the light whose map is shown (0 for the first one); and the texture unit of the maps in the composite, after the one of the
+	// coverage pass
+	bool                             is_shadow_mapping_enabled{ false };
+	std::unique_ptr<Shadow_Map_Pass> shadow_map_pass;
+	std::vector<Shadow_Map>          shadow_maps;
+	std::size_t                      shadow_caster_count{ 0 };
+	Instancing_Counts                shadow_instancing_counts{};
+	std::size_t                      shadowless_transparent_count{ 0 };
+	std::size_t                      shadowless_light_count{ 0 };
+	std::uint32_t                    shown_shadow_map_light_id{ 0 };
+	static constexpr GLuint          SHADOW_MAP_COMPOSITE_UNIT{ COVERAGE_COMPOSITE_UNIT + 1 };
+
 	// fraction of its distance by which the selected object must be in front of the scene behind its outline for the outline to be
 	// drawn there (the depths are compared as distances, so the same fraction holds near and far from the camera)
 	static constexpr GLfloat OUTLINE_RELATIVE_DEPTH_BIAS{ 0.001f };
@@ -444,12 +503,13 @@ protected:
 	// Protected Methods
 	// -----------------
 	// Renders a single node (i.e., only its own meshes if it has any, without rendering its children)
-	// with the appropriate shader program (in the G-buffer stage, only the meshes of a node that is not a gizmo)
+	// with the appropriate shader program (in the G-buffer and shadow stages, only the meshes of a node that is not a gizmo)
 	void render_node(const std::shared_ptr<Node>& node, Draw_Stage stage = Draw_Stage::FORWARD);
 
 	// Uses the program of the material for the stage (its shader, or the G-buffer variant of its shader), and sets the
 	// material parameters and textures, the parameters that the node overrides and the material allows, the node's world
-	// model matrix, and, forward, the environment map. Returns the program, or nullptr if the material has none for the stage
+	// model matrix, and, forward, the environment map (in the shadow stage, only the matrix, on the Shadow Map Shader). Returns
+	// the program, or nullptr if the material has none for the stage
 	const Shader* bind_material(const Material& material, const Node& node, Draw_Stage stage = Draw_Stage::FORWARD) const;
 	// Draws the meshes of a node (if any), each one with its material, with the program of the stage
 	void draw_model_meshes(const Node& node, Draw_Stage stage = Draw_Stage::FORWARD) const;
@@ -493,9 +553,10 @@ protected:
 	// holds: 0 where one of them is drawn, and 1 elsewhere. They are drawn with their own shaders, so that the texels that a
 	// texture cuts out are not marked. The main pass is bound again afterwards
 	void render_coverage_pass(const std::vector<std::shared_ptr<Node>>& nodes);
-	// Prints the frame that was just drawn (see request_frame_breakdown): its passes in order (the forward comparison first, when
-	// the frame was also drawn forward for the Forward and Deferred Difference view), with the instancing counts of the opaque
-	// passes, then each drawn node (after frustum culling) with its render path, and the totals
+	// Prints the frame that was just drawn (see request_frame_breakdown): its passes in order (first the shadow maps, with the box
+	// and the texel of each light, and before the passes of the scene the forward comparison, when the frame was also drawn forward
+	// for the Forward and Deferred Difference view), with the instancing counts of the opaque passes, then each drawn node (after
+	// frustum culling) with its render path, and the totals
 	void print_frame_breakdown(
 		const std::vector<std::shared_ptr<Node>>& nodes,
 		const std::vector<Render_Path>&           paths,
@@ -503,6 +564,13 @@ protected:
 		bool                                      has_comparison,
 		const Scene_Pass_Counts&                  counts) const;
 
+	// Gives the frame back to every light if the isolated one (see set_isolated_light_id) is no longer in the scene, before anything
+	// of the frame depends on it
+	void check_isolated_light();
+	// Draws the shadow maps of the frame, while they are on or the Shadow Map view is shown, or releases them otherwise: fits the
+	// map of each directional light to the nodes that cast shadows, wherever the camera looks, and draws them into it. The
+	// framebuffer and the viewport are put back afterwards
+	void update_shadow_maps();
 	// Uploads the lights of the scene to the light buffer (in world space, sorted by type; only the isolated light, if one is),
 	// and binds it
 	void upload_lights();

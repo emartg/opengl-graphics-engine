@@ -1,0 +1,5 @@
+{
+  "name": "Shadow Map Shader",
+  "vertex": "shadow_map.vert.glsl",
+  "fragment": "shadow_map.frag.glsl"
+}

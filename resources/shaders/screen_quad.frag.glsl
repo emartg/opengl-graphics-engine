@@ -8,7 +8,8 @@ struct Screen_Debug_Params
 								//					   2 = picking colors, 3 = solid color, 4 = grid overlay,
 								//					   5 to 10 = a view of the G-buffer: position, normal, albedo,
 								//					   specular, shininess, and depth, 11 = G-buffer overview,
-								//					   12 = render path, 13 = forward and deferred difference)
+								//					   12 = render path, 13 = forward and deferred difference,
+								//					   14 = shadow map)
 	vec3 solid_color;			// color to use when the debug mode is 1
 	int grid_line_count;		// number of lines in the grid overlay when the debug mode is 2
 	float grid_line_thickness;	// thickness of the lines in the grid overlay when the debug mode is 2
@@ -70,6 +71,11 @@ uniform float u_difference_amplification;
 uniform sampler2D u_transparent_coverage;	// r: 0 where a transparent object is drawn, 1 elsewhere
 uniform bool u_has_transparent_coverage;	// whether it is bound
 
+// the Shadow Map view: the shadow maps of the directional lights, a layer for each one, read as the depths that they store, from 0
+// near the light to 1 far from it and where nothing was drawn (bound only in that view), and the layer to show (-1 for none)
+uniform sampler2DArray u_shadow_maps;
+uniform int u_shadow_map_layer;
+
 // first G-buffer view, and the overview: a grid of GBUFFER_OVERVIEW_SIZE x GBUFFER_OVERVIEW_SIZE tiles with the final image and
 // each view, row by row from the top-left tile (the names of the tiles are given by Renderer::get_gbuffer_overview_tile_name)
 const int FIRST_GBUFFER_MODE = 5;
@@ -95,6 +101,9 @@ const float TRANSPARENT_LINE_PERIOD = 16.0;
 const float TRANSPARENT_LINE_WIDTH = 4.0;
 const float RENDER_PATH_MIN_BRIGHTNESS = 0.3;
 const int PATH_DIFFERENCE_MODE = 13;
+// the Shadow Map view: the brightness of the farthest objects from the light, below white, which is where there are none
+const int SHADOW_MAP_MODE = 14;
+const float MAX_SHADOW_MAP_BRIGHTNESS = 0.8;
 
 // Returns the color of a view of the G-buffer (0: position, 1: normal, 2: albedo, 3: specular, 4: shininess, 5: depth) at the
 // given texture coordinates
@@ -108,6 +117,9 @@ vec3 render_path_view(vec2 uv);
 
 // Returns the color of the Forward and Deferred Difference view at the given texture coordinates of the scene viewport
 vec3 path_difference_view(vec2 uv);
+
+// Returns the color of the Shadow Map view at the given texture coordinates of the scene viewport
+vec3 shadow_map_view(vec2 uv);
 
 // Creates a grid overlay on the UV coordinates with the screen size and specified parameters
 vec3 grid(vec2 uv, int grid_line_count, float grid_line_thickness, vec3 grid_bg_color, vec3 grid_line_color);
@@ -192,6 +204,10 @@ void main()
 	else if (u_screen_debug_params.debug_mode == PATH_DIFFERENCE_MODE)
 	{ // the difference of the frame drawn forward and with deferred shading
 		base_color = vec4(path_difference_view(v_tex_coords), 1.0);
+	}
+	else if (u_screen_debug_params.debug_mode == SHADOW_MAP_MODE)
+	{ // the shadow map of a directional light
+		base_color = vec4(shadow_map_view(v_tex_coords), 1.0);
 	}
 	else
 	{ // unrecognized debug_mode: default to black solid color
@@ -416,6 +432,19 @@ vec3 path_difference_view(vec2 uv)
 	vec3 deferred	= texture(u_screen_texture, uv).rgb;
 	vec3 forward	= texture(u_comparison_texture, uv).rgb;
 	return clamp(abs(deferred - forward) * u_difference_amplification, 0.0, 1.0);
+}
+
+vec3 shadow_map_view(vec2 uv)
+{
+	// the map is a square: the largest one that fits in the scene viewport, in its center
+	float side	= min(u_screen_size.x, u_screen_size.y);
+	vec2 map_uv	= 0.5 + (uv - 0.5) * u_screen_size / side;
+	if (u_shadow_map_layer < 0 || any(lessThan(map_uv, vec2(0.0))) || any(greaterThanEqual(map_uv, vec2(1.0))))
+		return EMPTY_TILE_COLOR;
+
+	// the depth grows evenly with the distance along the light (the projection of the map has no perspective)
+	float depth = texture(u_shadow_maps, vec3(map_uv, float(u_shadow_map_layer))).r;
+	return depth < 1.0 ? vec3(depth * MAX_SHADOW_MAP_BRIGHTNESS) : vec3(1.0);
 }
 
 float sample_mask(vec2 uv)
