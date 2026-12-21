@@ -3,19 +3,43 @@
  * This file contains the unit tests of the Renderer class that need no OpenGL context: the size of the faces of the cube map
  * that an equirectangular (HDR) skybox is converted to, which follows the width of the image, the names of the screen debug
  * modes and of the tiles of the G-Buffer Overview, the descriptions of the render paths, the difference of two images that the
- * Forward and Deferred Difference view measures, and the texture units that the renderer reserves. The conversion itself needs a
- * context, so it is covered by the smoke tests of the App, whose scenes use HDR skyboxes.
+ * Forward and Deferred Difference view measures, the texture units that the renderer reserves, and the order in which the
+ * transparent nodes are blended. The conversion itself needs a context, so it is covered by the smoke tests of the App, whose
+ * scenes use HDR skyboxes.
  */
 
 #include <cstdint>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "core/Node.h"
 #include "core/renderer/Renderer.h"
 #include "core/shader/Shader_Library.h"
+
+namespace
+{
+	// A node without geometry at a position, enough to be sorted (drawing it does nothing)
+	class Test_Node : public Node
+	{
+	public:
+		Test_Node(const std::string& name, const glm::vec3& position) : Node(name, Node_Type::SHAPE_MODEL) { set_position(position); }
+
+		void draw() const override {}
+		void draw(const Shader& shader) const override {}
+	};
+
+	// Returns the names of the nodes, in their order
+	std::vector<std::string> names_of(const std::vector<std::shared_ptr<Node>>& nodes)
+	{
+		std::vector<std::string> names;
+		for (const auto& node : nodes) names.push_back(node->get_name());
+		return names;
+	}
+} // namespace
 
 TEST(RendererTest, TheFacesOfASkyboxAreHalfTheWidthOfItsImage)
 {
@@ -160,6 +184,34 @@ TEST(RendererTest, ComparesNoPixelOfImagesThatDoNotMatch)
 	EXPECT_EQ(Renderer::get_image_difference(one_pixel, two_pixels).pixel_count, 0u);
 	EXPECT_EQ(Renderer::get_image_difference(partial, partial).pixel_count, 0u);
 	EXPECT_EQ(Renderer::get_image_difference({}, {}).pixel_count, 0u);
+}
+
+TEST(RendererTest, SortsTheTransparentNodesFromTheFarthestToTheNearest)
+{
+	const auto                         near_node   = std::make_shared<Test_Node>("near", glm::vec3{ 1.0f, 0.0f, 0.0f });
+	const auto                         middle_node = std::make_shared<Test_Node>("middle", glm::vec3{ 0.0f, -3.0f, 0.0f });
+	const auto                         far_node    = std::make_shared<Test_Node>("far", glm::vec3{ 0.0f, 0.0f, 5.0f });
+	std::vector<std::shared_ptr<Node>> nodes{ middle_node, near_node, far_node };
+
+	Renderer::sort_back_to_front(nodes, glm::vec3{ 0.0f });
+	EXPECT_EQ(names_of(nodes), (std::vector<std::string>{ "far", "middle", "near" }));
+
+	// seen from beyond the far node, the order changes
+	Renderer::sort_back_to_front(nodes, glm::vec3{ 0.0f, 0.0f, 6.0f });
+	EXPECT_EQ(names_of(nodes), (std::vector<std::string>{ "middle", "near", "far" }));
+}
+
+TEST(RendererTest, SortsTheTransparentNodesByTheirPositionInTheWorld)
+{
+	// the child is near its parent, which is far away: its distance is the one of its place in the world
+	const auto parent = std::make_shared<Test_Node>("parent", glm::vec3{ 10.0f, 0.0f, 0.0f });
+	const auto child  = std::make_shared<Test_Node>("child", glm::vec3{ 1.0f, 0.0f, 0.0f });
+	const auto other  = std::make_shared<Test_Node>("other", glm::vec3{ 4.0f, 0.0f, 0.0f });
+	parent->add_child(child);
+	std::vector<std::shared_ptr<Node>> nodes{ other, child };
+
+	Renderer::sort_back_to_front(nodes, glm::vec3{ 0.0f });
+	EXPECT_EQ(names_of(nodes), (std::vector<std::string>{ "child", "other" }));
 }
 
 TEST(RendererTest, ReservesTheTextureUnitsAfterTheTextureSlots)

@@ -163,6 +163,16 @@ Renderer::get_image_difference(std::span<const std::uint8_t> first_image, std::s
 	return difference;
 }
 
+void Renderer::sort_back_to_front(std::vector<std::shared_ptr<Node>>& nodes, const glm::vec3& viewpoint)
+{
+	std::sort(nodes.begin(), nodes.end(), [&viewpoint](const std::shared_ptr<Node>& a, const std::shared_ptr<Node>& b) {
+		// compute the distance from the viewpoint to each node using their world positions
+		const float dist_a = glm::length(viewpoint - a->get_world_position());
+		const float dist_b = glm::length(viewpoint - b->get_world_position());
+		return dist_a > dist_b; // sort in descending order (back-to-front)
+	});
+}
+
 // Public Methods
 // --------------
 void Renderer::release_resources()
@@ -552,16 +562,7 @@ void Renderer::render_scene()
 	}
 
 	// sort transparent nodes back-to-front based on their distance to the camera for correct blending
-	const auto& camera_pos = camera->get_position();
-	std::sort(
-		frame_nodes.transparent.begin(),
-		frame_nodes.transparent.end(),
-		[&](const std::shared_ptr<Node>& a, const std::shared_ptr<Node>& b) {
-			// compute the distance from the camera to each node using their world positions
-			float dist_a = glm::length(camera_pos - a->get_world_position());
-			float dist_b = glm::length(camera_pos - b->get_world_position());
-			return dist_a > dist_b; // sort in descending order (back-to-front)
-		});
+	sort_back_to_front(frame_nodes.transparent, camera->get_position());
 
 	// the Forward and Deferred Difference view draws the frame twice: forward into the comparison pass (cleared as frame_start_config
 	// clears the main pass), then with deferred shading into the main pass, so that the composite shows their difference
@@ -2368,9 +2369,10 @@ void Renderer::render_scene_for_env_map_capture(
 
 	// render every visible model of the scene once (in a depth-first traversal from the root models), except the
 	// excluded model (the one whose environment map is being captured) and the gizmos; an invisible model hides its
-	// children too, as in the main pass, so that a reflection shows what the scene shows
+	// children too, as in the main pass, so that a reflection shows what the scene shows; the transparent models are kept for
+	// after the skybox
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-	std::vector<std::shared_ptr<Node>> stack;
+	std::vector<std::shared_ptr<Node>> stack, transparent_models;
 	for (const auto& node : node_manager->get_nodes(Node_Type::MODEL))
 		if (node && !node->get_parent())
 			stack.push_back(node);
@@ -2387,7 +2389,10 @@ void Renderer::render_scene_for_env_map_capture(
 
 		// render the model's own meshes (if any) with their materials, both faces of a two-sided model (e.g., a plane, which
 		// the capture may see from its back face)
-		render_node(model);
+		if (is_transparent(*model))
+			transparent_models.push_back(model);
+		else
+			render_node(model);
 	}
 
 	// render the skybox as background if available
@@ -2400,4 +2405,13 @@ void Renderer::render_scene_for_env_map_capture(
 		// (const_cast is used here to match the function signature)
 		render_skybox_cube(skybox_texture, const_cast<glm::mat4&>(capture_views), const_cast<glm::mat4&>(capture_proj));
 	}
+
+	// render the transparent models over the opaque ones and the skybox, as the main pass does: from the farthest to the nearest to
+	// the point of the capture (the position of the excluded model, the same for the six faces), without writing their depth, so
+	// that they are blended with what is behind them and hide nothing
+	if (exclude_model)
+		sort_back_to_front(transparent_models, exclude_model->get_world_position());
+	glDepthMask(GL_FALSE);
+	for (const auto& model : transparent_models) render_node(model);
+	glDepthMask(GL_TRUE); // the next face clears its depth, which needs the depth writes
 }
