@@ -905,8 +905,10 @@ const Shader* Renderer::bind_material(const Material& material, const Node& node
 
 void Renderer::bind_environment_map(const Material& material, const Node& node, const Shader& shader) const
 {
-	// the environment maps use a texture unit after the units of the texture slots of the shaders (which are limited)
-	static_assert(ENVIRONMENT_MAP_UNIT >= Shader_Library::MAX_TEXTURE_SLOTS, "The environment map unit must follow the texture slots");
+	// the environment maps use a texture unit after the units of the texture slots of the shaders (which are limited), and after
+	// the unit of the shadow maps
+	static_assert(SHADOW_MAP_UNIT >= Shader_Library::MAX_TEXTURE_SLOTS, "The shadow map unit must follow the texture slots");
+	static_assert(ENVIRONMENT_MAP_UNIT > SHADOW_MAP_UNIT, "The environment map unit must follow the shadow map unit");
 
 	// the skybox cubemap (if any), used by the skybox materials, and by the dynamic ones until their cubemap exists
 	GLuint      cubemap_id     = 0;

@@ -2,9 +2,9 @@
  * RendererTest.cpp
  * This file contains the unit tests of the Renderer class that need no OpenGL context: the size of the faces of the cube map
  * that an equirectangular (HDR) skybox is converted to, which follows the width of the image, the names of the screen debug
- * modes and of the tiles of the G-Buffer Overview, the descriptions of the render paths, and the difference of two images that the
- * Forward and Deferred Difference view measures. The conversion itself needs a context, so it is covered by the smoke tests of
- * the App, whose scenes use HDR skyboxes.
+ * modes and of the tiles of the G-Buffer Overview, the descriptions of the render paths, the difference of two images that the
+ * Forward and Deferred Difference view measures, and the texture units that the renderer reserves. The conversion itself needs a
+ * context, so it is covered by the smoke tests of the App, whose scenes use HDR skyboxes.
  */
 
 #include <cstdint>
@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include "core/renderer/Renderer.h"
+#include "core/shader/Shader_Library.h"
 
 TEST(RendererTest, TheFacesOfASkyboxAreHalfTheWidthOfItsImage)
 {
@@ -159,4 +160,16 @@ TEST(RendererTest, ComparesNoPixelOfImagesThatDoNotMatch)
 	EXPECT_EQ(Renderer::get_image_difference(one_pixel, two_pixels).pixel_count, 0u);
 	EXPECT_EQ(Renderer::get_image_difference(partial, partial).pixel_count, 0u);
 	EXPECT_EQ(Renderer::get_image_difference({}, {}).pixel_count, 0u);
+}
+
+TEST(RendererTest, ReservesTheTextureUnitsAfterTheTextureSlots)
+{
+	// the texture slots of a material take the units 0 to 13, the shadow maps 14, and the environment map 15: each its own unit,
+	// within the 16 that OpenGL 4.5 guarantees for a fragment shader
+	EXPECT_EQ(Shader_Library::MAX_TEXTURE_SLOTS, 14u);
+	EXPECT_EQ(Renderer::SHADOW_MAP_UNIT, 14u);
+	EXPECT_EQ(Renderer::ENVIRONMENT_MAP_UNIT, 15u);
+	EXPECT_GE(Renderer::SHADOW_MAP_UNIT, Shader_Library::MAX_TEXTURE_SLOTS);
+	EXPECT_GT(Renderer::ENVIRONMENT_MAP_UNIT, Renderer::SHADOW_MAP_UNIT);
+	EXPECT_LT(Renderer::ENVIRONMENT_MAP_UNIT, 16u);
 }
