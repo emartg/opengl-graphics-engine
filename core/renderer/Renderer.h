@@ -147,6 +147,9 @@ public:
 	// Returns the difference between two images of 8-bit RGBA pixels (four bytes each, row by row, the alpha left out), or no
 	// pixel compared (see Image_Difference::pixel_count) if their sizes differ or are not made of whole pixels
 	static Image_Difference get_image_difference(std::span<const std::uint8_t> first_image, std::span<const std::uint8_t> second_image);
+	// Sorts the nodes from the farthest to the nearest to a point in world space (the camera, or the center of an environment map),
+	// by their world positions: the order in which the transparent nodes are blended
+	static void sort_back_to_front(std::vector<std::shared_ptr<Node>>& nodes, const glm::vec3& viewpoint);
 
 	// Public Constants
 	// ----------------
@@ -533,8 +536,8 @@ protected:
 	// Releases the OpenGL objects of a dynamic env map entry
 	void release_dynamic_env_map(Dynamic_Env_Map_Entry& entry);
 	void capture_dynamic_env_map_for_model(const std::shared_ptr<Node>& model, Dynamic_Env_Map_Entry& entry);
-	// Renders the visible models of the scene (forward, both faces of the two-sided ones), except the given one, and the skybox
-	// into a face of the environment map that is being captured
+	// Renders the visible models of the scene (forward, both faces of the two-sided ones), except the given one, whose environment
+	// map is being captured, into a face of that map: the opaque models, the skybox, and the transparent models from back to front
 	void render_scene_for_env_map_capture(
 		const glm::mat4&             capture_view,
 		const glm::mat4&             capture_projection,
