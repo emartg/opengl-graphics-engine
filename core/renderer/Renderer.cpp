@@ -2366,8 +2366,9 @@ void Renderer::render_scene_for_env_map_capture(
 	// the lights are read from the light buffer, uploaded once per frame by upload_lights() in world space,
 	// and transformed to view space by the shaders with the capture view matrix
 
-	// render every model of the scene once (in a depth-first traversal from the root models), except the
-	// excluded model (the one whose environment map is being captured) and the gizmos
+	// render every visible model of the scene once (in a depth-first traversal from the root models), except the
+	// excluded model (the one whose environment map is being captured) and the gizmos; an invisible model hides its
+	// children too, as in the main pass, so that a reflection shows what the scene shows
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 	std::vector<std::shared_ptr<Node>> stack;
 	for (const auto& node : node_manager->get_nodes(Node_Type::MODEL))
@@ -2377,15 +2378,16 @@ void Renderer::render_scene_for_env_map_capture(
 	{
 		const auto model = stack.back();
 		stack.pop_back();
-		if (!model || model == exclude_model || model->get_gizmo_type() != Gizmo_Type::NONE)
+		if (!model || model == exclude_model || !model->get_is_visible() || model->get_gizmo_type() != Gizmo_Type::NONE)
 			continue;
 
 		// visit the children later
 		const auto children = model->get_children();
 		stack.insert(stack.end(), children.begin(), children.end());
 
-		// render the model's own meshes (if any) with their materials
-		draw_model_meshes(*model);
+		// render the model's own meshes (if any) with their materials, both faces of a two-sided model (e.g., a plane, which
+		// the capture may see from its back face)
+		render_node(model);
 	}
 
 	// render the skybox as background if available

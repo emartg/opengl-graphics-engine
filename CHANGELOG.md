@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The dynamic environment maps show the two-sided objects from both sides and leave out the hidden ones, as the scene does: the reflections and refractions of the materials with a dynamic environment (Mirror and Dynamic Glass) missed the planes seen from above, such as the ground of the example scene, because only their front faces, which look down, were drawn, and they still showed an object after it was hidden.
 - The Shader combo of the **New Material** popup of the App tells the shaders that draw materials from the others by the shader itself: a shader whose program uses a member of its `u_material` struct (a parameter or a texture slot) is listed first, even if no material uses it yet, and the others (the renderer's internal shaders, such as the picking and skybox shaders) are grayed out below it, with the tooltip "This shader has no material parameters". Before, a shader was grayed out only because no material of the library used it, so a material shader of an application (or one whose materials were all deleted) looked like an internal one. For applications: `Material::is_material_shader()`.
 
 ### Added

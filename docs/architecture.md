@@ -66,7 +66,7 @@ Next, each phase is described step-by-step.
 - Fits the off-screen framebuffer (FBO), and the picking and outline passes, to the size of the scene viewport.
 - Uploads the lights of the scene to the light buffer (an SSBO that every lit shader reads in every pass of the frame).
 - Converts an HDR skybox image to a cubemap, once.
-- Captures the dynamic environment maps of the reflective and refractive objects (six renders of the scene per object, with the clip planes of the scene's camera).
+- Captures the dynamic environment maps of the reflective and refractive objects (six renders of the scene per object, with the clip planes of the scene's camera, without the object itself, the hidden objects, and the light gizmos).
 - Processes a pending color-picking query (a click on the scene).
 
 ### Phase 3: Scene Setup
