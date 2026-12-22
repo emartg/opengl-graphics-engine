@@ -9,8 +9,11 @@
  */
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -269,4 +272,22 @@ TEST(RendererTest, ReservesTheTextureUnitsAfterTheTextureSlots)
 	EXPECT_GE(Renderer::SHADOW_MAP_UNIT, Shader_Library::MAX_TEXTURE_SLOTS);
 	EXPECT_GT(Renderer::ENVIRONMENT_MAP_UNIT, Renderer::SHADOW_MAP_UNIT);
 	EXPECT_LT(Renderer::ENVIRONMENT_MAP_UNIT, 16u);
+}
+
+TEST(RendererTest, TheLightingIncludeUsesTheUnitAndTheBindingPointsOfTheRenderer)
+{
+	// the shaders fix the numbers themselves, so that every program that includes the file has them; they must be the renderer's
+	std::ifstream     stream{ std::filesystem::path{ ENGINE_UNIT_TESTS_RESOURCES_DIR } / "shaders" / "include" / "lighting.glsl" };
+	std::stringstream text;
+	text << stream.rdbuf();
+	const std::string source = text.str();
+	ASSERT_FALSE(source.empty());
+
+	const std::string shadow_unit   = std::to_string(Renderer::SHADOW_MAP_UNIT);
+	const std::string light_binding = std::to_string(Renderer::LIGHT_BUFFER_BINDING);
+	const std::string map_binding   = std::to_string(Renderer::SHADOW_MAP_BUFFER_BINDING);
+	EXPECT_NE(source.find("layout(binding = " + shadow_unit + ") uniform sampler2DArrayShadow u_shadow_maps;"), std::string::npos);
+	EXPECT_NE(source.find("layout(std430, binding = " + light_binding + ") readonly buffer Light_Buffer"), std::string::npos);
+	EXPECT_NE(source.find("layout(std430, binding = " + map_binding + ") readonly buffer Shadow_Map_Buffer"), std::string::npos);
+	EXPECT_NE(light_binding, map_binding);
 }
