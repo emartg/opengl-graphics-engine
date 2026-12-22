@@ -3,9 +3,9 @@
  * This file contains the unit tests of the Renderer class that need no OpenGL context: the size of the faces of the cube map
  * that an equirectangular (HDR) skybox is converted to, which follows the width of the image, the names of the screen debug
  * modes and of the tiles of the G-Buffer Overview, the descriptions of the render paths, the difference of two images that the
- * Forward and Deferred Difference view measures, the texture units that the renderer reserves, the order in which the
- * transparent nodes are blended, and the nodes that the passes of the scene draw. The conversion itself needs a context, so it is
- * covered by the smoke tests of the App, whose scenes use HDR skyboxes.
+ * Forward and Deferred Difference view measures, the texture units that the renderer reserves, the size of the shadow maps, the
+ * order in which the transparent nodes are blended, and the nodes that the passes of the scene draw. The conversion itself needs a
+ * context, so it is covered by the smoke tests of the App, whose scenes use HDR skyboxes.
  */
 
 #include <cstdint>
@@ -34,6 +34,23 @@ namespace
 
 		void draw() const override {}
 		void draw(const Shader& shader) const override {}
+	};
+
+	// A renderer without a window, enough to change its settings (it draws nothing, so it creates no OpenGL object)
+	class Test_Renderer : public Renderer
+	{
+	public:
+		bool         init() const override { return false; }
+		bool         create_window(int, int, const char*) override { return false; }
+		void         configure_window() const override {}
+		void         poll_io_events() const override {}
+		void         swap_buffers() const override {}
+		bool         should_close() const override { return true; }
+		void         wait_for_events() const override {}
+		GLADloadproc get_proc_address() const override { return nullptr; }
+		float        get_time() const override { return 0.0f; }
+		void         set_callback_functions() const override {}
+		void         set_window_should_close() const override {}
 	};
 
 	// Returns the names of the nodes, in their order
@@ -272,6 +289,24 @@ TEST(RendererTest, ReservesTheTextureUnitsAfterTheTextureSlots)
 	EXPECT_GE(Renderer::SHADOW_MAP_UNIT, Shader_Library::MAX_TEXTURE_SLOTS);
 	EXPECT_GT(Renderer::ENVIRONMENT_MAP_UNIT, Renderer::SHADOW_MAP_UNIT);
 	EXPECT_LT(Renderer::ENVIRONMENT_MAP_UNIT, 16u);
+}
+
+TEST(RendererTest, TheSizeOfTheShadowMapsCanBeSetWithinItsLimits)
+{
+	Test_Renderer renderer;
+	EXPECT_EQ(renderer.get_shadow_map_size(), 2048u);
+
+	// the limits themselves are valid, and so is the size that is already set
+	for (const GLuint size : { Renderer::MIN_SHADOW_MAP_SIZE, Renderer::MAX_SHADOW_MAP_SIZE, 4096u, 4096u })
+	{
+		EXPECT_TRUE(renderer.set_shadow_map_size(size)) << size;
+		EXPECT_EQ(renderer.get_shadow_map_size(), size);
+	}
+
+	// a size that is refused keeps the last one
+	for (const GLuint size : { 0u, Renderer::MIN_SHADOW_MAP_SIZE - 1, Renderer::MAX_SHADOW_MAP_SIZE + 1 })
+		EXPECT_FALSE(renderer.set_shadow_map_size(size)) << size;
+	EXPECT_EQ(renderer.get_shadow_map_size(), 4096u);
 }
 
 TEST(RendererTest, TheLightingIncludeUsesTheUnitAndTheBindingPointsOfTheRenderer)

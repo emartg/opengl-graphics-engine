@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <initializer_list>
 #include <sstream>
@@ -206,15 +207,18 @@ std::optional<Light_Descriptor> Node_Factory::parse_light_descriptor(const std::
 		error = "The field \"type\" is required and must be \"directional\", \"point\", or \"spot\"";
 		return std::nullopt;
 	}
-	const bool has_direction = descriptor.type != Light_Type::POINT_LIGHT;
-	const bool has_range     = descriptor.type != Light_Type::DIRECTIONAL_LIGHT;
-	const bool is_spotlight  = descriptor.type == Light_Type::SPOTLIGHT;
+	const bool has_direction  = descriptor.type != Light_Type::POINT_LIGHT;
+	const bool is_directional = descriptor.type == Light_Type::DIRECTIONAL_LIGHT;
+	const bool is_spotlight   = descriptor.type == Light_Type::SPOTLIGHT;
 
 	// a field that the type of light does not have is a mistake in the descriptor, so it is refused rather than ignored
 	for (const auto& [field, applies, kinds] : { std::tuple{ "direction", has_direction, "directional lights and spotlights" },
-												 std::tuple{ "range", has_range, "point lights and spotlights" },
+												 std::tuple{ "range", !is_directional, "point lights and spotlights" },
 												 std::tuple{ "inner_cutoff", is_spotlight, "spotlights" },
-												 std::tuple{ "outer_cutoff", is_spotlight, "spotlights" } })
+												 std::tuple{ "outer_cutoff", is_spotlight, "spotlights" },
+												 std::tuple{ "cast_shadows", is_directional, "directional lights" },
+												 std::tuple{ "shadow_bias", is_directional, "directional lights" },
+												 std::tuple{ "shadow_filter_radius", is_directional, "directional lights" } })
 	{
 		if (json.contains(field) && !applies)
 		{
@@ -286,6 +290,42 @@ std::optional<Light_Descriptor> Node_Factory::parse_light_descriptor(const std::
 	{
 		error = "The field \"inner_cutoff\" must not be larger than \"outer_cutoff\"";
 		return std::nullopt;
+	}
+
+	// optional fields: the shadows of a directional light, with the limits of Directional_Light
+	if (json.contains("cast_shadows"))
+	{
+		if (!json["cast_shadows"].is_boolean())
+		{
+			error = "The field \"cast_shadows\" must be a boolean";
+			return std::nullopt;
+		}
+		descriptor.has_shadows = json["cast_shadows"].get<bool>();
+	}
+	if (json.contains("shadow_bias"))
+	{
+		const auto&   value = json["shadow_bias"];
+		const GLfloat bias  = value.is_number() ? value.get<float>() : -1.0f;
+		if (!(bias >= 0.0f && bias <= Directional_Light::MAX_SHADOW_BIAS))
+		{
+			error = "The field \"shadow_bias\" must be a number from 0 to " +
+				std::to_string(static_cast<int>(Directional_Light::MAX_SHADOW_BIAS));
+			return std::nullopt;
+		}
+		descriptor.shadow_bias = bias;
+	}
+	if (json.contains("shadow_filter_radius"))
+	{
+		// read with 64 bits, so that a number that is too large for a GLint is refused, instead of taken for another one
+		const auto&        value  = json["shadow_filter_radius"];
+		const std::int64_t radius = value.is_number_integer() ? value.get<std::int64_t>() : -1;
+		if (radius < 0 || radius > Directional_Light::MAX_SHADOW_FILTER_RADIUS)
+		{
+			error = "The field \"shadow_filter_radius\" must be a whole number from 0 to " +
+				std::to_string(Directional_Light::MAX_SHADOW_FILTER_RADIUS);
+			return std::nullopt;
+		}
+		descriptor.shadow_filter_radius = static_cast<GLint>(radius);
 	}
 
 	return descriptor;
@@ -366,6 +406,9 @@ std::shared_ptr<Light> Node_Factory::create_light(const Light_Descriptor& descri
 				std::make_shared<Directional_Light>(descriptor.name, descriptor.ambient, descriptor.diffuse, descriptor.specular, position);
 			if (descriptor.direction)
 				directional_light->set_direction_only(*descriptor.direction);
+			directional_light->set_has_shadows(descriptor.has_shadows);
+			directional_light->set_shadow_bias(descriptor.shadow_bias);
+			directional_light->set_shadow_filter_radius(descriptor.shadow_filter_radius);
 			light = directional_light;
 			break;
 		}

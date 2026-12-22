@@ -163,7 +163,7 @@ private:
 	// speeds of the drag fields: the change for each pixel that the mouse moves (Shift makes a drag 10 times faster and Alt 100 times
 	// slower)
 	static constexpr float POSITION_SPEED{ 0.01f }, ROTATION_SPEED{ 0.5f }, SCALE_SPEED{ 0.002f }, CUTOFF_ANGLES_SPEED{ 0.1f };
-	static constexpr float OPACITY_SPEED{ 0.005f };
+	static constexpr float OPACITY_SPEED{ 0.005f }, SHADOW_BIAS_SPEED{ 0.01f };
 	static constexpr float POSITION_RESET_VALUE{ 0.0f }, ROTATION_RESET_VALUE{ 0.0f }, SCALE_RESET_VALUE{ 1.0f },
 		INNER_CUTOFF_RESET_VALUE{ 12.5f }, OUTER_CUTOFF_RESET_VALUE{ 15.0f };
 

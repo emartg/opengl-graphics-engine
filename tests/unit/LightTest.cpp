@@ -3,9 +3,9 @@
  * This file contains the unit tests of the lights that need no OpenGL context: a light follows its parent (its position and
  * direction are relative to the parent, like the transform of a node, and the renderer lights the scene with them in world
  * space), it can be moved into a hierarchy but cannot be a parent, and a new parent keeps it where it is in the world
- * (Node::rebase_transform, also tested for an ordinary node); the attenuation of a range, and the scale of the gizmos. The gizmos
- * themselves need an OpenGL context, so the lights of these tests have none, and the gizmos are covered by the smoke tests and by
- * driving the App.
+ * (Node::rebase_transform, also tested for an ordinary node); the attenuation of a range, the settings of the shadows of a
+ * directional light, and the scale of the gizmos. The gizmos themselves need an OpenGL context, so the lights of these tests have
+ * none, and the gizmos are covered by the smoke tests and by driving the App.
  */
 
 #include <array>
@@ -210,6 +210,36 @@ TEST(LightTest, AnInvalidRangeKeepsTheAttenuation)
 	EXPECT_FLOAT_EQ(point_light.get_quadratic(), 0.032f);
 	EXPECT_FLOAT_EQ(spotlight.get_linear(), 0.09f);
 	EXPECT_FLOAT_EQ(spotlight.get_quadratic(), 0.032f);
+}
+
+TEST(LightTest, TheShadowsOfADirectionalLightCanBeSetAndInvalidSettingsAreRefused)
+{
+	Directional_Light light{ "sun" };
+	EXPECT_TRUE(light.get_has_shadows());
+	EXPECT_FLOAT_EQ(light.get_shadow_bias(), 1.0f);
+	EXPECT_EQ(light.get_shadow_filter_radius(), 1);
+
+	light.set_has_shadows(false);
+	EXPECT_FALSE(light.get_has_shadows());
+
+	// the limits themselves are valid
+	for (const float bias : { 0.0f, 10.0f, 2.5f })
+	{
+		EXPECT_TRUE(light.set_shadow_bias(bias));
+		EXPECT_FLOAT_EQ(light.get_shadow_bias(), bias);
+	}
+	for (const int radius : { 0, 3, 2 })
+	{
+		EXPECT_TRUE(light.set_shadow_filter_radius(radius));
+		EXPECT_EQ(light.get_shadow_filter_radius(), radius);
+	}
+
+	// a value that is refused keeps the last one
+	for (const float bias : { -0.1f, 10.1f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() })
+		EXPECT_FALSE(light.set_shadow_bias(bias)) << bias;
+	for (const int radius : { -1, 4 }) EXPECT_FALSE(light.set_shadow_filter_radius(radius)) << radius;
+	EXPECT_FLOAT_EQ(light.get_shadow_bias(), 2.5f);
+	EXPECT_EQ(light.get_shadow_filter_radius(), 2);
 }
 
 TEST(LightTest, TheScaleOfTheGizmoCanBeSetAndInvalidScalesAreRefused)
