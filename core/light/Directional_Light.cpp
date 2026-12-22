@@ -101,6 +101,22 @@ void Directional_Light::set_direction_and_align_gizmo(const glm::vec3& direction
 	update_gizmo_direction_line();
 }
 
+bool Directional_Light::set_shadow_bias(GLfloat bias)
+{
+	if (!(bias >= 0.0f && bias <= MAX_SHADOW_BIAS))
+		return false; // also a value that is not a number, which fails every comparison
+	shadow_bias = bias;
+	return true;
+}
+
+bool Directional_Light::set_shadow_filter_radius(GLint radius)
+{
+	if (radius < 0 || radius > MAX_SHADOW_FILTER_RADIUS)
+		return false;
+	shadow_filter_radius = radius;
+	return true;
+}
+
 void Directional_Light::transform_light(const glm::mat4& change)
 {
 	set_position(glm::vec3{ change * glm::vec4{ position, 1.0f } });

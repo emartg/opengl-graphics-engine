@@ -21,6 +21,12 @@ class Line;
 class Directional_Light : public Light
 {
 public:
+	// Public Constants
+	// ----------------
+	// settings of the shadows of a light (see the getters below): their default values, and their largest ones (the smallest is 0)
+	static constexpr GLfloat DEFAULT_SHADOW_BIAS{ 1.0f }, MAX_SHADOW_BIAS{ 10.0f };
+	static constexpr GLint   DEFAULT_SHADOW_FILTER_RADIUS{ 1 }, MAX_SHADOW_FILTER_RADIUS{ 3 };
+
 	// Constructors
 	// ------------
 	Directional_Light(
@@ -52,6 +58,18 @@ public:
 	std::shared_ptr<Line>& get_gizmo_direction_line() { return gizmo_direction_line; }
 	GLfloat                get_gizmo_direction_line_length() { return gizmo_direction_line_length; }
 
+	// Whether the objects cast shadows from this light (true by default), while the renderer draws shadows (see
+	// Renderer::set_is_shadow_mapping_enabled). A light without shadows takes none of the shadow maps
+	bool get_has_shadows() const { return has_shadows; }
+	// Multiplier of the bias, the distance by which a point is moved away from its surface before it is compared with the shadow map,
+	// so that a lit surface does not shadow itself. The renderer calculates that distance from the size of a texel of the map and the angle
+	// of the light, so 1 (the default) fits a scene in any unit: a larger value removes the stripes of shadow on a lit surface, if there
+	// are any, and a smaller one brings a shadow closer to the object that casts it
+	GLfloat get_shadow_bias() const { return shadow_bias; }
+	// Radius of the filter that softens the edges of the shadows, in texels of the map: the average of 1 sample for 0 (the sharpest
+	// edge), 9 for 1 (the default), 25 for 2, and 49 for 3
+	GLint get_shadow_filter_radius() const { return shadow_filter_radius; }
+
 	// Setters
 	// Sets the position of the light and updates the gizmo's position accordingly.
 	// This method also ensures the gizmo's direction line is updated if there are position changes
@@ -69,6 +87,14 @@ public:
 	void set_direction_and_align_gizmo(const glm::vec3& direction);
 	void set_gizmo_direction_line(std::shared_ptr<Line> gizmo_direction_line) { this->gizmo_direction_line = gizmo_direction_line; }
 	void set_gizmo_direction_line_length(const GLfloat length) { gizmo_direction_line_length = length; }
+
+	// Sets whether the objects cast shadows from this light (see get_has_shadows)
+	void set_has_shadows(bool has_shadows) { this->has_shadows = has_shadows; }
+	// Set the multiplier of the bias (from 0 to MAX_SHADOW_BIAS) and the radius of the filter (from 0 to MAX_SHADOW_FILTER_RADIUS) of
+	// the shadows of the light, and return true. They return false and keep the current value when the given one is not within its
+	// limits
+	bool set_shadow_bias(GLfloat bias);
+	bool set_shadow_filter_radius(GLint radius);
 
 	// Creates the gizmo for the directional light
 	void create_gizmo() override;
@@ -100,6 +126,11 @@ private:
 
 	std::shared_ptr<Line> gizmo_direction_line; // the gizmo representing the direction of the light
 	GLfloat               gizmo_direction_line_length{ 1.5f };
+
+	// settings of the shadows of the light (see their getters)
+	bool    has_shadows{ true };
+	GLfloat shadow_bias{ DEFAULT_SHADOW_BIAS };
+	GLint   shadow_filter_radius{ DEFAULT_SHADOW_FILTER_RADIUS };
 
 	// Private Static Attributes
 	// -------------------------

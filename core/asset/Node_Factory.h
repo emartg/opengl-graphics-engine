@@ -18,10 +18,13 @@
  * A light descriptor (<name>.light.json) gives the type of the light ("directional", "point", or "spot") and its
  * optional values: the colors ("color" is the diffuse color, with "ambient" and "specular"), the "direction" of a
  * directional light or a spotlight, the "range" of a point light or a spotlight (in metres, without it the light keeps
- * the engine's attenuation, which reaches about 50 metres), the cut-off angles of a spotlight (in degrees), and the size
- * of the gizmo (in metres):
+ * the engine's attenuation, which reaches about 50 metres), the cut-off angles of a spotlight (in degrees), the shadows of a
+ * directional light (whether it has them, the multiplier of their bias, from 0 to 10, and the radius of the filter of their
+ * edges, a whole number from 0 to 3, see Directional_Light), and the size of the gizmo (in metres):
  * { "name": "Spotlight", "type": "spot", "color": [ 0.8, 0.8, 0.8 ], "direction": [ 0.0, -1.0, 0.0 ], "range": 50.0,
  *   "inner_cutoff": 12.5, "outer_cutoff": 15.0, "gizmo_size": 0.3 }
+ * { "name": "Sun", "type": "directional", "direction": [ -0.2, -0.8, 0.5 ], "cast_shadows": true, "shadow_bias": 1.0,
+ *   "shadow_filter_radius": 1 }
  *
  * The lengths of a descriptor are in metres, and the factory converts them to the units of the scene with the number of
  * units per metre that it is given (Scene_Manager::get_units_per_metre), so the same asset fits a scene in metres and a
@@ -73,6 +76,9 @@ struct Light_Descriptor
 	std::optional<GLfloat>   range;                           // point lights and spotlights, in metres; the default if not given
 	GLfloat                  inner_cutoff{ 12.5f };           // spotlights, in degrees
 	GLfloat                  outer_cutoff{ 15.0f };           // spotlights, in degrees
+	bool                     has_shadows{ true };             // directional lights (the "cast_shadows" field)
+	GLfloat                  shadow_bias{ 1.0f };             // directional lights, a multiplier
+	GLint                    shadow_filter_radius{ 1 };       // directional lights, in texels of the shadow map
 	std::optional<GLfloat>   gizmo_size;                      // in metres; the default of the kind of light if not given
 };
 

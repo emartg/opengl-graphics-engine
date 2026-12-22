@@ -416,10 +416,22 @@ void Renderer::set_is_shadow_mapping_enabled(bool is_enabled)
 	is_shadow_mapping_enabled = is_enabled;
 	if (is_enabled)
 		std::cout << "[INFO::RENDERER::set_is_shadow_mapping_enabled] Shadows on: the opaque objects are drawn into a shadow map of "
-				  << SHADOW_MAP_SIZE << " x " << SHADOW_MAP_SIZE << " for each directional light (at most " << MAX_SHADOW_MAPS
+				  << shadow_map_size << " x " << shadow_map_size << " for each directional light with shadows (at most " << MAX_SHADOW_MAPS
 				  << ") before each frame" << std::endl;
 	else
 		std::cout << "[INFO::RENDERER::set_is_shadow_mapping_enabled] Shadows off" << std::endl;
+}
+
+bool Renderer::set_shadow_map_size(GLuint size)
+{
+	static_assert(MIN_SHADOW_MAP_SIZE >= Shadow_Projection::MIN_MAP_SIZE, "Every size must be one that a shadow projection can fit");
+	if (size < MIN_SHADOW_MAP_SIZE || size > MAX_SHADOW_MAP_SIZE)
+		return false;
+	if (size == shadow_map_size)
+		return true;        // reported only when it changes
+	shadow_map_size = size; // update_shadow_maps creates the maps again, if they are drawn
+	std::cout << "[INFO::RENDERER::set_shadow_map_size] Shadow maps of " << size << " x " << size << " from the next frame on" << std::endl;
+	return true;
 }
 
 void Renderer::set_shown_shadow_map_light_id(std::uint32_t light_id)
@@ -1051,6 +1063,7 @@ void Renderer::update_shadow_maps()
 	shadow_caster_count          = 0;
 	shadow_instancing_counts     = Instancing_Counts{};
 	shadowless_transparent_count = 0;
+	switched_off_light_count     = 0;
 
 	// releases the maps (if any) because of the given reason
 	const auto release_maps = [this](const char* reason) {
@@ -1084,18 +1097,25 @@ void Renderer::update_shadow_maps()
 			++shadowless_transparent_count;
 	}
 
-	// a map for each directional light that lights the frame (see upload_lights), up to the limit, fitted to all the casters
+	// a map for each directional light that lights the frame (see upload_lights) and has shadows, up to the limit, fitted to all the
+	// casters
 	std::size_t excess_light_count{ 0 };
 	for (const auto& node : node_manager->get_nodes(Node_Type::LIGHT))
 	{
 		const auto light = dynamic_cast<const Directional_Light*>(node.get());
 		if (!light || (isolated_light_id != 0 && light->get_id() != isolated_light_id))
 			continue;
-		const auto projection = Shadow_Projection::fit(light->get_direction_in_world(), caster_boxes, SHADOW_MAP_SIZE);
+		if (!light->get_has_shadows())
+		{ // it takes no map from the lights that need one, and is not reported as left without it
+			++switched_off_light_count;
+			continue;
+		}
+		const auto projection = Shadow_Projection::fit(light->get_direction_in_world(), caster_boxes, shadow_map_size);
 		if (!projection)
 			continue; // nothing casts a shadow, or the direction is not one
 		if (shadow_maps.size() < MAX_SHADOW_MAPS)
-			shadow_maps.push_back(Shadow_Map{ light->get_id(), light->get_name(), *projection });
+			shadow_maps.push_back(
+				Shadow_Map{ light->get_id(), light->get_name(), *projection, light->get_shadow_bias(), light->get_shadow_filter_radius() });
 		else
 			++excess_light_count;
 	}
@@ -1108,7 +1128,7 @@ void Renderer::update_shadow_maps()
 	}
 	if (shadow_maps.empty())
 	{
-		release_maps("no directional light lights the frame, or nothing casts a shadow");
+		release_maps("no directional light with shadows lights the frame, or nothing casts a shadow");
 		return;
 	}
 
@@ -1116,12 +1136,14 @@ void Renderer::update_shadow_maps()
 	const GLuint layer_count = static_cast<GLuint>(shadow_maps.size());
 	if (!shadow_map_pass)
 		shadow_map_pass = std::make_unique<Shadow_Map_Pass>();
-	if (shadow_map_pass->get_layer_count() != layer_count)
+	if (shadow_map_pass->get_layer_count() != layer_count || shadow_map_pass->get_size() != shadow_map_size)
 	{
-		if (shadow_map_pass->create(SHADOW_MAP_SIZE, layer_count))
-			std::cout << "[INFO::RENDERER::update_shadow_maps] Shadow maps created: " << layer_count << " of " << SHADOW_MAP_SIZE << " x "
-					  << SHADOW_MAP_SIZE << ", 24-bit depth, " << shadow_map_pass->get_memory_size() / (1024 * 1024) << " MB" << std::endl;
-		else // reported once: the maps are created again only when their number changes
+		if (shadow_map_pass->create(shadow_map_size, layer_count))
+			std::cout << "[INFO::RENDERER::update_shadow_maps] Shadow maps created: " << layer_count << " of " << shadow_map_size << " x "
+					  << shadow_map_size << ", 24-bit depth, " << std::fixed << std::setprecision(1)
+					  << shadow_map_pass->get_memory_size() / (1024.0 * 1024.0) << " MB" << std::defaultfloat << std::setprecision(6)
+					  << std::endl;
+		else // reported once: the maps are created again only when their number or their size changes
 			std::cerr << "[ERROR::RENDERER::update_shadow_maps] The shadow maps cannot be drawn into, so the frame has no shadows"
 					  << std::endl;
 	}
@@ -1172,7 +1194,7 @@ void Renderer::upload_shadow_maps()
 	for (const Shadow_Map& map : shadow_maps)
 		data.push_back(
 			Shadow_Map_Data{ map.projection.get_matrix(),
-							 glm::vec4{ map.projection.get_texel_size(), SHADOW_BIAS, static_cast<GLfloat>(SHADOW_FILTER_RADIUS), 0.0f } });
+							 glm::vec4{ map.projection.get_texel_size(), map.bias, static_cast<GLfloat>(map.filter_radius), 0.0f } });
 	if (data.empty())
 		data.emplace_back(); // the buffer that the shaders declare always exists, although no light refers to a map
 
@@ -1819,18 +1841,21 @@ void Renderer::print_frame_breakdown(
 	int pass{ 0 };
 	if (!shadow_maps.empty())
 	{
-		out << "  " << ++pass << ". Shadow maps: " << shadow_maps.size() << " of " << SHADOW_MAP_SIZE << " x " << SHADOW_MAP_SIZE
+		out << "  " << ++pass << ". Shadow maps: " << shadow_maps.size() << " of " << shadow_map_size << " x " << shadow_map_size
 			<< ", each with " << count(shadow_caster_count, "object") << " (" << instancing(shadow_instancing_counts) << "; "
 			<< shadow_caster_count - drawn_caster_count << " outside the view); "
 			<< count(shadowless_transparent_count, "transparent object") << " left out\n";
 		for (const Shadow_Map& map : shadow_maps)
 			out << "     " << map.light_name << ": a box of " << map.projection.get_side() << " x " << map.projection.get_side() << " x "
-				<< map.projection.get_depth() << " units, texels of " << map.projection.get_texel_size() << " units\n";
+				<< map.projection.get_depth() << " units, texels of " << map.projection.get_texel_size() << " units, bias x " << map.bias
+				<< ", filter radius " << map.filter_radius << "\n";
 		if (shadowless_light_count > 0)
 			out << "     " << count(shadowless_light_count, "more directional light") << " without a map\n";
 	}
 	else if (is_shadow_mapping_enabled)
-		out << "  " << ++pass << ". Shadow maps: none (no directional light lights the frame, or nothing casts a shadow)\n";
+		out << "  " << ++pass << ". Shadow maps: none (no directional light with shadows lights the frame, or nothing casts a shadow)\n";
+	if (switched_off_light_count > 0 && (is_shadow_mapping_enabled || !shadow_maps.empty()))
+		out << "     " << count(switched_off_light_count, "directional light") << " set to cast no shadows\n";
 	out << "  " << ++pass << ". Light buffer: " << count(light_count_last_frame, "light")
 		<< (isolated_light_id != 0 ? " (an isolated light)" : "") << ", "
 		<< (is_shadow_mapping_enabled ? shadow_maps.size() : std::size_t{ 0 }) << " with shadows\n";

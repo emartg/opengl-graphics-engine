@@ -899,14 +899,16 @@ void GUI::draw_debug_window()
 		// display the shadow maps, which exist only while the shadows are on or the Shadow Map view is shown
 		if (!renderer->get_shadow_maps().empty())
 			ImGui::TextWrapped(
-				"Shadow Maps: %zu (%zu objects, %.0f MB)",
+				"Shadow Maps: %zu of %u x %u (%zu objects, %.0f MB)",
 				renderer->get_shadow_maps().size(),
+				renderer->get_shadow_map_size(),
+				renderer->get_shadow_map_size(),
 				renderer->get_shadow_caster_count(),
 				renderer->get_shadow_map_memory_size() / (1024.0 * 1024.0));
 		else
 			ImGui::TextWrapped(
 				"Shadow Maps: none (%s)",
-				renderer->get_is_shadow_mapping_enabled() ? "no directional light lights the frame, or nothing casts a shadow"
+				renderer->get_is_shadow_mapping_enabled() ? "no directional light with shadows lights the frame, or nothing casts a shadow"
 														  : "the shadows are off");
 
 		// display the number of lights in the light buffer, and the isolated light (if any), found by its identifier
@@ -1060,6 +1062,30 @@ void GUI::draw_debug_window()
 		ImGui::SetItemTooltip(
 			"The opaque objects cast shadows from the directional lights, whose shadow maps are drawn before each frame; the transparent "
 			"objects cast none");
+
+		// the size of the shadow maps (also of the ones that the Shadow Map view draws with the shadows off)
+		const auto describe_map_size = [](GLuint size) {
+			return std::to_string(size) + " x " + std::to_string(size);
+		};
+		ImGui::Text("Shadow Map Size");
+		ImGui::SameLine(); // keep the combo box on the same line as the label
+		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+		if (ImGui::BeginCombo("##ShadowMapSize", describe_map_size(renderer->get_shadow_map_size()).c_str()))
+		{
+			for (const GLuint size : { 1024u, 2048u, 4096u })
+			{
+				const bool is_selected = size == renderer->get_shadow_map_size();
+				if (ImGui::Selectable(describe_map_size(size).c_str(), is_selected))
+					renderer->set_shadow_map_size(size);
+				if (is_selected)
+					ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+		else // the tooltip would cover the open list
+			ImGui::SetItemTooltip(
+				"The width and height of the shadow map of each light, in texels: a larger map has finer edges, and takes "
+				"four times the memory for twice the size");
 
 		// the light that alone lights the frame, in both paths (to follow the lighting light by light), or every light
 		ImGui::Text("Light Isolation");
@@ -1355,7 +1381,7 @@ void GUI::draw_shadow_map_label() const
 		text << map->light_name << ": a box of " << map->projection.get_side() << " x " << map->projection.get_side() << " x "
 			 << map->projection.get_depth() << " units, texels of " << map->projection.get_texel_size() << " units";
 	else
-		text << "No shadow map: no directional light lights the frame, or nothing casts a shadow";
+		text << "No shadow map: no directional light with shadows lights the frame, or nothing casts a shadow";
 	const ImGuiIO&       io{ ImGui::GetIO() };
 	const Scene_Viewport viewport{ core->get_scene_viewport() };
 	draw_scene_label(
@@ -1915,6 +1941,45 @@ void GUI::draw_directional_light_controls(Directional_Light* directional_light)
 	}
 
 	ImGui::EndDisabled(); // end of the position and the direction
+
+	// the shadows of the light: whether it has them, and only then how they are drawn
+	bool has_shadows = directional_light->get_has_shadows();
+	if (ImGui::Checkbox("Cast Shadows", &has_shadows))
+		directional_light->set_has_shadows(has_shadows);
+	ImGui::SetItemTooltip("The objects cast shadows from this light, while the Shadows check box of the Debug window is on");
+	if (has_shadows)
+	{
+		GLfloat shadow_bias = directional_light->get_shadow_bias();
+		ImGui::BeginGroup(); // so that the tooltip is the one of the whole control
+		if (draw_float_control(
+				"Shadow Bias",
+				shadow_bias,
+				0.0f,
+				Directional_Light::MAX_SHADOW_BIAS,
+				INPUT_FIELD_WIDTH,
+				SHADOW_BIAS_SPEED,
+				Directional_Light::DEFAULT_SHADOW_BIAS))
+			directional_light->set_shadow_bias(shadow_bias);
+		ImGui::EndGroup();
+		ImGui::SetItemTooltip(
+			"Multiplies the distance, calculated for each surface, that keeps it from shadowing itself: a larger value "
+			"removes stripes on the lit surfaces, and a smaller one brings a shadow closer to its object");
+
+		int shadow_filter_radius = directional_light->get_shadow_filter_radius();
+		ImGui::Text("Shadow Filter Radius");
+		ImGui::SameLine(); // keep the input field on the same line as the label
+		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+		if (ImGui::DragInt(
+				"##ShadowFilterRadius",
+				&shadow_filter_radius,
+				0.05f,
+				0,
+				Directional_Light::MAX_SHADOW_FILTER_RADIUS,
+				"%d",
+				ImGuiSliderFlags_AlwaysClamp))
+			directional_light->set_shadow_filter_radius(shadow_filter_radius);
+		ImGui::SetItemTooltip("How far the edges of the shadows are softened, in texels of the shadow map (0 for the sharpest edge)");
+	}
 
 	ImGui::PopID(); // use PopID to end the unique id scope for the directional light
 }

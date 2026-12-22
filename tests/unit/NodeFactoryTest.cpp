@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "core/asset/Node_Factory.h"
+#include "core/light/Directional_Light.h"
 
 namespace fs = std::filesystem;
 
@@ -150,6 +151,30 @@ TEST(NodeFactoryTest, ParsesEveryFieldOfALightDescriptor)
 	EXPECT_FLOAT_EQ(*descriptor->gizmo_size, 0.25f);
 }
 
+TEST(NodeFactoryTest, ParsesTheShadowsOfADirectionalLight)
+{
+	std::string error;
+	const auto  descriptor = Node_Factory::parse_light_descriptor(
+		R"({ "name": "Sun", "type": "directional", "cast_shadows": false, "shadow_bias": 2.5, "shadow_filter_radius": 3 })",
+		error);
+	ASSERT_TRUE(descriptor) << error;
+	EXPECT_FALSE(descriptor->has_shadows);
+	EXPECT_FLOAT_EQ(descriptor->shadow_bias, 2.5f);
+	EXPECT_EQ(descriptor->shadow_filter_radius, 3);
+
+	// both limits of the numbers are valid, and the bias can be written as a whole number
+	const auto smallest = Node_Factory::parse_light_descriptor(
+		R"({ "name": "Sun", "type": "directional", "cast_shadows": true, "shadow_bias": 0, "shadow_filter_radius": 0 })",
+		error);
+	ASSERT_TRUE(smallest) << error;
+	EXPECT_TRUE(smallest->has_shadows);
+	EXPECT_FLOAT_EQ(smallest->shadow_bias, 0.0f);
+	EXPECT_EQ(smallest->shadow_filter_radius, 0);
+	const auto largest = Node_Factory::parse_light_descriptor(R"({ "name": "Sun", "type": "directional", "shadow_bias": 10 })", error);
+	ASSERT_TRUE(largest) << error;
+	EXPECT_FLOAT_EQ(largest->shadow_bias, 10.0f);
+}
+
 TEST(NodeFactoryTest, GivesALightTheDefaultsOfTheEngine)
 {
 	std::string error;
@@ -167,6 +192,12 @@ TEST(NodeFactoryTest, GivesALightTheDefaultsOfTheEngine)
 	const auto sun = Node_Factory::parse_light_descriptor(R"({ "name": "Sun", "type": "directional" })", error);
 	ASSERT_TRUE(sun) << error;
 	EXPECT_EQ(sun->type, Light_Type::DIRECTIONAL_LIGHT);
+
+	// a descriptor that says nothing about the shadows gives the ones of a light made without a descriptor
+	const Directional_Light light{ "sun" };
+	EXPECT_EQ(sun->has_shadows, light.get_has_shadows());
+	EXPECT_FLOAT_EQ(sun->shadow_bias, light.get_shadow_bias());
+	EXPECT_EQ(sun->shadow_filter_radius, light.get_shadow_filter_radius());
 }
 
 TEST(NodeFactoryTest, RefusesFieldsThatTheTypeOfLightDoesNotHave)
@@ -176,6 +207,10 @@ TEST(NodeFactoryTest, RefusesFieldsThatTheTypeOfLightDoesNotHave)
 		R"({ "name": "Sun", "type": "directional", "inner_cutoff": 10 })",
 		R"({ "name": "Bulb", "type": "point", "direction": [0, -1, 0] })",
 		R"({ "name": "Bulb", "type": "point", "outer_cutoff": 10 })",
+		R"({ "name": "Bulb", "type": "point", "cast_shadows": true })",
+		R"({ "name": "Bulb", "type": "point", "shadow_bias": 1 })",
+		R"({ "name": "Lamp", "type": "spot", "cast_shadows": false })",
+		R"({ "name": "Lamp", "type": "spot", "shadow_filter_radius": 1 })",
 	};
 	for (const auto& text : cases)
 	{
@@ -203,6 +238,14 @@ TEST(NodeFactoryTest, RefusesInvalidLightDescriptors)
 		{ R"({ "name": "A", "type": "spot", "inner_cutoff": 0 })", "\"inner_cutoff\"" },
 		{ R"({ "name": "A", "type": "spot", "inner_cutoff": 20 })", "must not be larger" }, // the default outer angle is 15
 		{ R"({ "name": "A", "type": "spot", "inner_cutoff": 30, "outer_cutoff": 20 })", "must not be larger" },
+		{ R"({ "name": "A", "type": "directional", "cast_shadows": 1 })", "\"cast_shadows\"" },
+		{ R"({ "name": "A", "type": "directional", "shadow_bias": -0.5 })", "\"shadow_bias\"" },
+		{ R"({ "name": "A", "type": "directional", "shadow_bias": 10.5 })", "\"shadow_bias\"" },
+		{ R"({ "name": "A", "type": "directional", "shadow_bias": "large" })", "\"shadow_bias\"" },
+		{ R"({ "name": "A", "type": "directional", "shadow_filter_radius": -1 })", "\"shadow_filter_radius\"" },
+		{ R"({ "name": "A", "type": "directional", "shadow_filter_radius": 4 })", "\"shadow_filter_radius\"" },
+		{ R"({ "name": "A", "type": "directional", "shadow_filter_radius": 1.5 })", "\"shadow_filter_radius\"" },
+		{ R"({ "name": "A", "type": "directional", "shadow_filter_radius": 4294967297 })", "\"shadow_filter_radius\"" }, // 2^32 + 1
 	};
 	for (const auto& [text, reason] : cases)
 	{
