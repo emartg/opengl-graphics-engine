@@ -249,6 +249,11 @@ void Renderer::release_resources()
 	if (light_ssbo)
 		glDeleteBuffers(1, &light_ssbo);
 	light_ssbo = 0;
+
+	// delete the buffer of the shadow maps if created, and reset its id
+	if (shadow_map_ssbo)
+		glDeleteBuffers(1, &shadow_map_ssbo);
+	shadow_map_ssbo = 0;
 }
 
 void Renderer::config_opengl() const
@@ -410,11 +415,11 @@ void Renderer::set_is_shadow_mapping_enabled(bool is_enabled)
 		return; // reported only when it changes
 	is_shadow_mapping_enabled = is_enabled;
 	if (is_enabled)
-		std::cout << "[INFO::RENDERER::set_is_shadow_mapping_enabled] Shadow maps on: the opaque objects are drawn into a map of "
+		std::cout << "[INFO::RENDERER::set_is_shadow_mapping_enabled] Shadows on: the opaque objects are drawn into a shadow map of "
 				  << SHADOW_MAP_SIZE << " x " << SHADOW_MAP_SIZE << " for each directional light (at most " << MAX_SHADOW_MAPS
 				  << ") before each frame" << std::endl;
 	else
-		std::cout << "[INFO::RENDERER::set_is_shadow_mapping_enabled] Shadow maps off" << std::endl;
+		std::cout << "[INFO::RENDERER::set_is_shadow_mapping_enabled] Shadows off" << std::endl;
 }
 
 void Renderer::set_shown_shadow_map_light_id(std::uint32_t light_id)
@@ -497,6 +502,7 @@ void Renderer::frame_start_config()
 	// lights the scene, the captures of the environment maps included
 	check_isolated_light();
 	update_shadow_maps();
+	upload_shadow_maps();
 
 	// upload the lights of the scene to the light buffer, used by the lit shaders in every pass of the frame
 	upload_lights();
@@ -1131,6 +1137,9 @@ void Renderer::update_shadow_maps()
 	glGetIntegerv(GL_VIEWPORT, previous_viewport);
 	const GLboolean was_culling = glIsEnabled(GL_CULL_FACE);
 
+	// the maps of the last frame may still be bound for sampling
+	glBindTextureUnit(SHADOW_MAP_UNIT, 0);
+
 	// draw the casters into the map of each light, both faces of every triangle: a plane or an open model casts a shadow whichever
 	// of its faces looks at the light
 	glDisable(GL_CULL_FACE);
@@ -1149,13 +1158,43 @@ void Renderer::update_shadow_maps()
 	glViewport(previous_viewport[0], previous_viewport[1], previous_viewport[2], previous_viewport[3]);
 }
 
+void Renderer::upload_shadow_maps()
+{
+	// data of a shadow map, laid out as the Shadow_Map_Data struct of the lit shaders (std430)
+	struct Shadow_Map_Data
+	{
+		glm::mat4 matrix;     // from world space to the clip space of the map
+		glm::vec4 parameters; // x: side of a texel in world units, y: multiplier of the bias, z: radius of the filter in texels
+	};
+	static_assert(sizeof(Shadow_Map_Data) == 5 * sizeof(glm::vec4), "Shadow_Map_Data must match the std430 layout of the shaders");
+
+	std::vector<Shadow_Map_Data> data;
+	for (const Shadow_Map& map : shadow_maps)
+		data.push_back(
+			Shadow_Map_Data{ map.projection.get_matrix(),
+							 glm::vec4{ map.projection.get_texel_size(), SHADOW_BIAS, static_cast<GLfloat>(SHADOW_FILTER_RADIUS), 0.0f } });
+	if (data.empty())
+		data.emplace_back(); // the buffer that the shaders declare always exists, although no light refers to a map
+
+	// upload the data and bind the buffer, as upload_lights does, and bind the maps to the unit that the shaders read them from (no
+	// texture without maps)
+	if (!shadow_map_ssbo)
+		glGenBuffers(1, &shadow_map_ssbo);
+	glBindBuffer(GL_SHADER_STORAGE_BUFFER, shadow_map_ssbo);
+	glBufferData(GL_SHADER_STORAGE_BUFFER, data.size() * sizeof(Shadow_Map_Data), data.data(), GL_STREAM_DRAW);
+	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, SHADOW_MAP_BUFFER_BINDING, shadow_map_ssbo);
+	glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+	glBindTextureUnit(SHADOW_MAP_UNIT, shadow_maps.empty() ? 0 : shadow_map_pass->get_texture_id());
+}
+
 void Renderer::upload_lights()
 {
 	// light data, laid out as the Light_Data struct of the lit shaders (std430: each vec4 takes 16 bytes)
 	struct Light_Data
 	{
 		glm::vec4 position;    // xyz: world-space position (point lights and spotlights), w: light type
-		glm::vec4 direction;   // xyz: world-space direction (directional lights and spotlights)
+		glm::vec4 direction;   // xyz: world-space direction (directional lights and spotlights), w: number of the shadow map,
+							   // counted from 1, or 0 without one (directional lights)
 		glm::vec4 ambient;     // rgb: ambient component
 		glm::vec4 diffuse;     // rgb: diffuse component
 		glm::vec4 specular;    // rgb: specular component
@@ -1186,9 +1225,17 @@ void Renderer::upload_lights()
 			case Light_Type::DIRECTIONAL_LIGHT:
 			{
 				auto directional_light = dynamic_cast<Directional_Light*>(light);
+				// the shadow map of the light, if it has one (the maps are also drawn for the Shadow Map view, which does not change
+				// the lighting)
+				const auto  shadow_map        = std::find_if(shadow_maps.begin(), shadow_maps.end(), [light](const Shadow_Map& map) {
+					return map.light_id == light->get_id();
+				});
+				const float shadow_map_number = is_shadow_mapping_enabled && shadow_map != shadow_maps.end()
+					? static_cast<float>(shadow_map - shadow_maps.begin() + 1)
+					: 0.0f;
 				directional_lights.push_back(
 					Light_Data{ glm::vec4{ 0.0f, 0.0f, 0.0f, DIRECTIONAL_LIGHT },
-								glm::vec4{ directional_light->get_direction_in_world(), 0.0f },
+								glm::vec4{ directional_light->get_direction_in_world(), shadow_map_number },
 								glm::vec4{ directional_light->get_ambient(), 0.0f },
 								glm::vec4{ directional_light->get_diffuse(), 0.0f },
 								glm::vec4{ directional_light->get_specular(), 0.0f },
@@ -1785,7 +1832,8 @@ void Renderer::print_frame_breakdown(
 	else if (is_shadow_mapping_enabled)
 		out << "  " << ++pass << ". Shadow maps: none (no directional light lights the frame, or nothing casts a shadow)\n";
 	out << "  " << ++pass << ". Light buffer: " << count(light_count_last_frame, "light")
-		<< (isolated_light_id != 0 ? " (an isolated light)" : "") << "\n";
+		<< (isolated_light_id != 0 ? " (an isolated light)" : "") << ", "
+		<< (is_shadow_mapping_enabled ? shadow_maps.size() : std::size_t{ 0 }) << " with shadows\n";
 	if (!dynamic_env_maps.empty())
 		out << "  " << ++pass << ". Dynamic environment maps: " << dynamic_env_maps.size() << ", captured forward\n";
 	if (has_comparison)

@@ -952,7 +952,7 @@ void GUI::draw_debug_window()
 			case static_cast<int>(Screen_Debug_Mode::SHADOW_MAP):
 				ImGui::TextWrapped(
 					" The depths of the scene seen from a directional light: near dark, far light, and white where nothing casts a "
-					"shadow; the maps are drawn while this view is shown, also with the shadows off");
+					"shadow; the map is drawn while this view is shown, also with the shadows off");
 				break;
 			default:
 				if (Renderer::is_gbuffer_debug_mode(static_cast<GLuint>(debug_mode_idx)))
@@ -1053,11 +1053,13 @@ void GUI::draw_debug_window()
 			"The opaque objects whose shaders have a G-buffer stage are drawn into the G-buffer and lit once per pixel; the others "
 			"are drawn forward");
 
-		// toggle the shadow maps of the directional lights
+		// toggle the shadows of the directional lights
 		bool is_shadow_mapping_checked = renderer->get_is_shadow_mapping_enabled();
 		if (ImGui::Checkbox("Shadows", &is_shadow_mapping_checked))
 			renderer->set_is_shadow_mapping_enabled(is_shadow_mapping_checked);
-		ImGui::SetItemTooltip("The shadow maps of the directional lights are drawn before each frame; the lighting does not use them yet");
+		ImGui::SetItemTooltip(
+			"The opaque objects cast shadows from the directional lights, whose shadow maps are drawn before each frame; the transparent "
+			"objects cast none");
 
 		// the light that alone lights the frame, in both paths (to follow the lighting light by light), or every light
 		ImGui::Text("Light Isolation");

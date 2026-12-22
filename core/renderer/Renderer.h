@@ -196,6 +196,10 @@ public:
 	// width and height of a shadow map, in texels, and largest number of directional lights that have one
 	static constexpr GLuint      SHADOW_MAP_SIZE{ 2048 };
 	static constexpr std::size_t MAX_SHADOW_MAPS{ 4 };
+	// binding points of the shader storage buffers that the renderer reserves, read by the shaders that include
+	// resources/shaders/include/lighting.glsl: the lights of the scene, and the shadow maps of the directional lights
+	static constexpr GLuint LIGHT_BUFFER_BINDING{ 0 };
+	static constexpr GLuint SHADOW_MAP_BUFFER_BINDING{ 1 };
 
 	// Public Methods
 	// --------------
@@ -251,8 +255,10 @@ public:
 	// not; the light gizmos count as Render_Path::FORWARD_GIZMO)
 	std::size_t get_render_path_node_count(Render_Path path) const;
 
-	// whether the shadow maps of the directional lights are drawn before each frame (off by default). They are also drawn while the
-	// Shadow Map view is shown, so that it always has a map to show. The lit shaders do not read them yet
+	// whether the directional lights cast shadows (off by default): their shadow maps are drawn before each frame, and read by
+	// every shader that lights a surface with compute_lighting (resources/shaders/include/lighting.glsl), in both paths and in the
+	// environment maps. The maps are also drawn while the Shadow Map view is shown, so that it always has one to show, but then the
+	// lighting does not read them
 	bool get_is_shadow_mapping_enabled() const { return is_shadow_mapping_enabled; }
 	// the shadow maps drawn for the last frame, one for each directional light (the first MAX_SHADOW_MAPS of the scene, or only the
 	// isolated light, see set_isolated_light_id), in the order of their layers in the texture; a light has none when nothing casts
@@ -317,7 +323,7 @@ public:
 	// (only that light is uploaded to the light buffer), or every light with 0, and reports a change in the console. A light that
 	// no longer exists gives the frame back to every light
 	void set_isolated_light_id(std::uint32_t light_id);
-	// Turns the shadow maps on or off (see get_is_shadow_mapping_enabled), and reports a change in the console
+	// Turns the shadows on or off (see get_is_shadow_mapping_enabled), and reports a change in the console
 	void set_is_shadow_mapping_enabled(bool is_enabled);
 	// Chooses the light whose map the Shadow Map view shows (0 for the first map), and reports a change in the console
 	void set_shown_shadow_map_light_id(std::uint32_t light_id);
@@ -415,10 +421,9 @@ protected:
 
 	// light buffer: a shader storage buffer with all the lights of the scene in world space (any number of them),
 	// uploaded once per frame and read by the lit shaders from the binding point LIGHT_BUFFER_BINDING
-	static constexpr GLuint LIGHT_BUFFER_BINDING{ 0 };
-	GLuint                  light_ssbo{ 0 };
-	std::size_t             light_count_last_frame{ 0 };
-	std::uint32_t           isolated_light_id{ 0 }; // see set_isolated_light_id
+	GLuint        light_ssbo{ 0 };
+	std::size_t   light_count_last_frame{ 0 };
+	std::uint32_t isolated_light_id{ 0 }; // see set_isolated_light_id
 
 	// deferred shading (see set_is_deferred_shading_enabled), the drawn nodes of each render path in the last frame (indexed by
 	// Render_Path), and whether the next frame is described in the console (see request_frame_breakdown)
@@ -471,7 +476,12 @@ protected:
 	std::size_t                      shadowless_transparent_count{ 0 };
 	std::size_t                      shadowless_light_count{ 0 };
 	std::uint32_t                    shown_shadow_map_light_id{ 0 };
-	static constexpr GLuint          SHADOW_MAP_COMPOSITE_UNIT{ COVERAGE_COMPOSITE_UNIT + 1 };
+	// shader storage buffer with the data of the maps, uploaded with them and read by the lit shaders from the binding point
+	// SHADOW_MAP_BUFFER_BINDING, and how the maps are sampled: the multiplier of the bias, and the radius of the filter in texels
+	GLuint                   shadow_map_ssbo{ 0 };
+	static constexpr GLfloat SHADOW_BIAS{ 1.0f };
+	static constexpr GLint   SHADOW_FILTER_RADIUS{ 1 };
+	static constexpr GLuint  SHADOW_MAP_COMPOSITE_UNIT{ COVERAGE_COMPOSITE_UNIT + 1 };
 
 	// fraction of its distance by which the selected object must be in front of the scene behind its outline for the outline to be
 	// drawn there (the depths are compared as distances, so the same fraction holds near and far from the camera)
@@ -571,7 +581,11 @@ protected:
 	// map of each directional light to the nodes that cast shadows, wherever the camera looks, and draws them into it. The
 	// framebuffer and the viewport are put back afterwards
 	void update_shadow_maps();
-	// Uploads the lights of the scene to the light buffer (in world space, sorted by type; only the isolated light, if one is),
+	// Uploads the data that the lit shaders need to read the shadow maps of the frame (see Shadow_Map_Data in
+	// include/lighting.glsl), and binds it and the texture of the maps
+	void upload_shadow_maps();
+	// Uploads the lights of the scene to the light buffer (in world space, sorted by type; only the isolated light, if one is), each
+	// directional light with the number of its shadow map while the shadows are on,
 	// and binds it
 	void upload_lights();
 
