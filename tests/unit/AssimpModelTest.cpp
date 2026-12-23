@@ -2,11 +2,13 @@
  * AssimpModelTest.cpp
  * This file contains the unit tests of the Assimp_Model class that do not require an OpenGL context: which faces of a
  * file are read (only its triangles), with files written by the tests that have lines and points, alone or together
- * with triangles, and with the sample models of the engine. A model that has triangles uploads them to the GPU when it is
- * loaded, so here its file is read with the same steps, and only a file without triangles is loaded as a model.
+ * with triangles, and with the sample models of the engine, and that joining their identical vertices keeps every corner.
+ * A model that has triangles uploads them to the GPU when it is loaded, so here its file is read with the same steps, and
+ * only a file without triangles is loaded as a model.
  */
 
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -23,16 +25,28 @@ namespace
 	// Vertices of the files: the corners of a square, and a point far away from it, which only the lines and the points use
 	const std::string VERTICES{ "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 5 5 5\n" };
 
-	// What is read of a file: the corners of its triangles (three for each one), and how many of its meshes have none
+	// What is read of a file: the corners of its triangles (three for each one), how many vertices Assimp gives and how many are
+	// left once the identical ones are joined, and how many of its meshes have no triangles
 	struct Triangles
 	{
 		std::vector<Vertex> corners;
+		std::size_t         vertex_count_of_assimp{ 0 };
 		std::size_t         vertex_count{ 0 };
 		std::size_t         skipped_meshes{ 0 };
 		bool                is_loaded{ false };
 	};
 
-	// Reads the triangles of a file as Assimp_Model does, without uploading them
+	// Returns whether a vertex has the values that Assimp gives for a corner of a triangle, bit by bit
+	bool has_values_of(const Vertex& vertex, const aiMesh& mesh, unsigned int index)
+	{
+		const auto* tex_coords = mesh.mTextureCoords[0];
+		return std::memcmp(&vertex.position, &mesh.mVertices[index], sizeof(glm::vec3)) == 0 &&
+			std::memcmp(&vertex.normal, &mesh.mNormals[index], sizeof(glm::vec3)) == 0 &&
+			(tex_coords ? std::memcmp(&vertex.tex_coords, &tex_coords[index], sizeof(glm::vec2)) == 0
+						: vertex.tex_coords == glm::vec2{ 0.0f });
+	}
+
+	// Reads the triangles of a file as Assimp_Model does, without uploading them, and checks their corners
 	Triangles read_file(const fs::path& file)
 	{
 		Triangles        triangles;
@@ -51,7 +65,14 @@ namespace
 				++triangles.skipped_meshes;
 				continue;
 			}
+			const aiMesh& mesh{ *scene->mMeshes[i] };
+			triangles.vertex_count_of_assimp += mesh.mNumVertices;
 			triangles.vertex_count += vertices.size();
+			EXPECT_EQ(indices.size(), std::size_t{ mesh.mNumFaces } * 3);
+			std::size_t different_corners{ 0 };
+			for (std::size_t corner{}; corner < indices.size(); ++corner)
+				different_corners += !has_values_of(vertices.at(indices[corner]), mesh, mesh.mFaces[corner / 3].mIndices[corner % 3]);
+			EXPECT_EQ(different_corners, 0u) << file;
 			for (const GLuint index : indices) triangles.corners.push_back(vertices.at(index));
 		}
 		return triangles;
@@ -91,8 +112,8 @@ namespace
 			EXPECT_EQ(triangles.corners[i].position, positions[i]) << "corner " << i;
 			EXPECT_EQ(triangles.corners[i].normal, (glm::vec3{ 0.0f, 0.0f, 1.0f })) << "corner " << i;
 		}
-		// no vertex is left of the lines and the points, which would enlarge the bounding box
-		EXPECT_EQ(triangles.vertex_count, positions.size());
+		// the four corners of the square, joined: no vertex is left of the lines and the points, which would enlarge the bounding box
+		EXPECT_EQ(triangles.vertex_count, 4u);
 	}
 }
 
@@ -168,4 +189,36 @@ TEST_F(AssimpModelTest, ReadsEveryMeshOfTheSampleModels)
 		++file_count;
 	}
 	EXPECT_GT(file_count, 0u);
+}
+
+TEST_F(AssimpModelTest, JoinsTheVerticesOfAModelThatIsReadCornerByCorner)
+{
+	// Assimp gives a vertex for each corner of each face of this file, and about four faces meet at each of its points
+	const Triangles triangles{ read_file(fs::path{ ENGINE_UNIT_TESTS_ASSETS_DIR } / "models" / "obj/teapot/Teapot.obj") };
+	ASSERT_TRUE(triangles.is_loaded);
+	EXPECT_LT(triangles.vertex_count, triangles.vertex_count_of_assimp / 3);
+}
+
+TEST(AssimpMeshTest, LeavesOutATriangleWithAnIndexOfNoVertex)
+{
+	// a mesh as a broken file gives it: the second triangle has an index that is one more than the last
+	aiMesh mesh;
+	mesh.mPrimitiveTypes = aiPrimitiveType_TRIANGLE;
+	mesh.mNumVertices    = 3;
+	mesh.mVertices       = new aiVector3D[3]{ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+	mesh.mNormals        = new aiVector3D[3]{ { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 } };
+	mesh.mNumFaces       = 3;
+	mesh.mFaces          = new aiFace[3];
+	const unsigned int corners[3][3]{ { 0, 1, 2 }, { 0, 1, 3 }, { 2, 1, 0 } };
+	for (unsigned int i{}; i < 3; ++i)
+	{
+		mesh.mFaces[i].mNumIndices = 3;
+		mesh.mFaces[i].mIndices    = new unsigned int[3]{ corners[i][0], corners[i][1], corners[i][2] };
+	}
+
+	std::vector<Vertex> vertices;
+	std::vector<GLuint> indices;
+	EXPECT_TRUE(Assimp_Model::read_triangles(mesh, vertices, indices));
+	EXPECT_EQ(indices, (std::vector<GLuint>{ 0, 1, 2, 2, 1, 0 }));
+	EXPECT_EQ(vertices.size(), 3u);
 }
