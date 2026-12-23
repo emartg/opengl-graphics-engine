@@ -39,10 +39,13 @@ namespace
 		add_light(engine, nullptr, fill, glm::vec3{ -2.8f, 1.8f, 1.8f });
 	}
 
-	// The ground, protected
+	// The ground, protected. It casts no shadow, since there is nothing below it, so that the shadow maps cover only what is on it
 	void add_ground(Core* engine)
 	{
-		protect(add_shape(engine, nullptr, "Ground", Shape_Primitive::PLANE, { 14.0f, 0.0f, 14.0f }, glm::vec3{ 0.0f }, glm::vec3{ 0.6f }));
+		auto ground =
+			add_shape(engine, nullptr, "Ground", Shape_Primitive::PLANE, { 14.0f, 0.0f, 14.0f }, glm::vec3{ 0.0f }, glm::vec3{ 0.6f });
+		ground->set_is_shadow_caster(false);
+		protect(ground);
 	}
 
 	// A row of columns under a beam at the back, with a spotlight that hangs from the beam; its parts are protected
