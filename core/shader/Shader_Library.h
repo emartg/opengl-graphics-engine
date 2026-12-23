@@ -25,7 +25,8 @@
  * A shader whose textures can make a material translucent says which channel of which texture slot it reads as opacity
  * (optional): "opacity_channels": { "opacity_map": "r", "albedo_map": "a" }. Each name is one of its texture slots, and
  * each channel is "r", "g", "b", or "a". An object whose material has a texture with a texel below 1 in such a channel
- * may blend with what is behind it, so it is not drawn through the G-buffer (see Renderer::get_render_path)
+ * may blend with what is behind it, so it is not drawn through the G-buffer (see Renderer::get_render_path), and the
+ * texels below 0.5 let the light through in its shadow (see Renderer::bind_shadow_map_shader)
  */
 
 #pragma once

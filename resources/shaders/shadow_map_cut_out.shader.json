@@ -1,0 +1,5 @@
+{
+  "name": "Cut-Out Shadow Map Shader",
+  "vertex": "shadow_map.vert.glsl",
+  "fragment": "shadow_map_cut_out.frag.glsl"
+}

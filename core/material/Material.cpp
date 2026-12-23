@@ -212,6 +212,20 @@ float Material::get_opacity(const Material_Parameters& overrides) const
 	return get_value_in_effect(OPACITY_PARAMETER, overrides, 1.0f);
 }
 
+std::vector<Opacity_Map> Material::get_opacity_maps() const
+{
+	std::vector<Opacity_Map> opacity_maps;
+	if (!shader)
+		return opacity_maps;
+	for (const auto& [slot, channel] : shader->get_opacity_channels())
+	{
+		const auto it = textures.find(slot);
+		if (it != textures.end() && it->second && channel >= 0 && channel < 4 && it->second->get_lowest_channel_values()[channel] < 1.0f)
+			opacity_maps.push_back(Opacity_Map{ it->second, channel });
+	}
+	return opacity_maps;
+}
+
 Material_Value
 Material::get_parameter_value(const std::string& parameter_name, const Material_Value& fallback, const Material_Parameters& overrides) const
 {

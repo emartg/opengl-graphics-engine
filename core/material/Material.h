@@ -32,6 +32,14 @@ using Material_Parameters = std::map<std::string, Material_Value>;
 // Material textures by the name of their texture slot (e.g., "albedo_map", see Shader::get_texture_slots)
 using Material_Textures = std::map<std::string, std::shared_ptr<Texture>>;
 
+// Texture of a material that makes parts of what it draws translucent or cut out, and the channel (0 to 3, for r, g, b, and a)
+// that its shader reads as opacity
+struct Opacity_Map
+{
+	std::shared_ptr<Texture> texture;
+	int                      channel{ 0 };
+};
+
 // Environment map sampled by a material's shader (as the cubemap u_environment_map, e.g., for reflections)
 enum class Environment_Mode
 {
@@ -130,6 +138,10 @@ public:
 	// Returns true if every override that the material allows, among the given ones, is one that each instance of an
 	// instanced draw call carries (the color and the opacity), so that the object can be drawn with instancing
 	bool can_instance_overrides(const Material_Parameters& overrides) const;
+
+	// Returns the textures of the material that its shader reads as opacity (see Shader::get_opacity_channels) and that have a texel
+	// below 1 in that channel, in the order of the names of their slots: none for a material whose textures are opaque
+	std::vector<Opacity_Map> get_opacity_maps() const;
 
 	// Getters
 	const std::string&             get_name() const { return name; }
