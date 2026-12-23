@@ -284,6 +284,11 @@ public:
 	// next frame clears it, so a GUI layer reads what is on the screen while it is drawn. Transparent objects do not write depth, so
 	// they are not found
 	std::optional<GLfloat> read_scene_depth(GLint x, GLint y) const;
+	// Returns the point of the surface drawn at a pixel of the scene viewport (measured from its top-left corner) in the last
+	// rendered frame, in world units, or nothing where read_scene_depth finds nothing or only the sky. It is calculated with the
+	// view of that frame, so it is right also when the camera has moved since then (for example with the first of several events
+	// that arrive between two frames)
+	std::optional<glm::vec3> read_scene_point(GLint x, GLint y) const;
 
 	// Returns the material that draws a mesh of a node: the node's material (if it has one, for all its meshes),
 	// the mesh's own material (e.g., the material of an imported model), or the default material
@@ -416,6 +421,8 @@ protected:
 	// buffers for the screen quad (for rendering the offscreen texture to the screen)
 	GLuint screen_quad_vao{}, screen_quad_vbo{}, screen_quad_ebo{};
 	GLuint offscreen_width{}, offscreen_height{};
+	// product of the projection and view matrices of the last rendered frame, which its depth belongs to (see read_scene_point)
+	glm::mat4 scene_view_projection{ 1.0f };
 
 	// screen debug parameters for testing screen-to-texture rendering
 	Screen_Debug_Params screen_debug_params;

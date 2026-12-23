@@ -144,7 +144,7 @@ Another CMake Project](docs/build_instructions.md#using-the-engine-from-another-
 
 ## Usage
 
-- **Camera** - Drag with the right mouse button to orbit around the selected object (or the origin), drag with the middle button to pan, and scroll to move closer or farther.
+- **Camera** - Drag with the right mouse button to orbit around the selected object (or the origin), drag with the middle button to pan (the point under the mouse follows it), and scroll to move towards or away from what is under the mouse.
 - **Select** - Left-click on any renderable object to select it (outline appears). Double-click to select the parent group.
 - **GUI Panels** - The panels live in two side bars: the left one holds the *Scene Graph* and *Assets* panels, and the right one the *Properties* and *Debug* panels. Drag the inner edge of a bar to change its width, and the gap between two panels to share the height between them. Each panel can be closed (the others of its bar take its place, and a bar without panels disappears); the *View* menu of the menu bar shows or hides each of them and resets the layout. The scene is drawn in the area between the bars, which no panel covers, and clicks, drags, and the wheel act on the scene only there. The *Material Editor* is a floating window (*View* menu, a double click on a material, or the *Edit* button of the material section of a model).
   - *Scene Graph* - drag nodes to reparent; drop on the bottom area to make the node a root.

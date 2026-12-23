@@ -54,6 +54,32 @@ void Input_Manager::cursor_pos_callback(GLdouble xpos, GLdouble ypos)
 		Camera_Controller::pan(*camera, drag_pivot, dx, dy, Core::get_instance()->get_scene_viewport().height);
 }
 
+void Input_Manager::scroll_callback(GLdouble xoffset, GLdouble yoffset, GLdouble mouse_x, GLdouble mouse_y)
+{
+	// only process scroll input if camera control is enabled (not over a window of the GUI); a horizontal scroll moves nothing
+	if (!camera_control_enabled || yoffset == 0.0)
+		return;
+	const auto  core   = Core::get_instance();
+	const auto& camera = core->get_scene_manager()->get_camera();
+	if (!camera)
+		return;
+
+	// the notches of a series go to the same point; the first one finds it
+	const GLfloat            time{ core->get_renderer()->get_time() };
+	std::optional<glm::vec3> point{ dolly_target.find(mouse_x, mouse_y, time) };
+	if (!point)
+	{
+		point = find_point_under_mouse(*camera, mouse_x, mouse_y);
+		if (!point)
+		{ // the mouse is not over the scene
+			scroll_callback(xoffset, yoffset);
+			return;
+		}
+		dolly_target.start(*point, mouse_x, mouse_y, time);
+	}
+	Camera_Controller::dolly_towards(*camera, *point, static_cast<GLfloat>(yoffset), camera_control_params);
+}
+
 void Input_Manager::scroll_callback(GLdouble xoffset, GLdouble yoffset)
 {
 	if (!camera_control_enabled) // only process scroll input if camera control is enabled (not over a window of the GUI)
@@ -73,7 +99,22 @@ void Input_Manager::mouse_button_callback(std::string input)
 	{ // a drag starts only over the view; its pivot is the one of the moment the button is pressed
 		camera_drag = (input == "RMB_PRESSED") ? Camera_Drag::ORBIT : Camera_Drag::PAN;
 		drag_pivot  = find_pivot();
+		dolly_target.clear(); // the drag moves the camera, so the next notch of the wheel looks for its point again
 	}
+}
+
+void Input_Manager::mouse_button_callback(std::string input, GLdouble mouse_x, GLdouble mouse_y)
+{
+	mouse_button_callback(input);
+
+	// a pan that has just started moves the point under the mouse
+	if (input != "MIDDLE_PRESSED" || camera_drag != Camera_Drag::PAN)
+		return;
+	const auto& camera = Core::get_instance()->get_scene_manager()->get_camera();
+	if (!camera)
+		return;
+	if (const std::optional<glm::vec3> point = find_point_under_mouse(*camera, mouse_x, mouse_y))
+		drag_pivot = *point;
 }
 
 void Input_Manager::key_callback(std::string input)
@@ -154,4 +195,14 @@ glm::vec3 Input_Manager::find_pivot() const
 	// the center of the bounding box of the node and its descendants, or its position if it has no geometry
 	const Bounding_Box box{ node->get_world_bounding_box() };
 	return box.is_valid() ? box.get_center() : node->get_world_position();
+}
+
+std::optional<glm::vec3> Input_Manager::find_point_under_mouse(const Camera& camera, GLdouble mouse_x, GLdouble mouse_y) const
+{
+	const auto core = Core::get_instance();
+	if (const std::optional<glm::vec3> point = core->find_surface_point(mouse_x, mouse_y))
+		return point;
+	if (const std::optional<Ray> ray = core->get_scene_ray(mouse_x, mouse_y))
+		return Camera_Controller::point_along(camera, *ray, find_pivot(), camera_control_params);
+	return std::nullopt;
 }

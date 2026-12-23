@@ -1,7 +1,7 @@
 /*
  * Camera_Controller.cpp
  * This file implements the Camera_Controller class, which moves a camera about a point (its pivot) as the view of an editor
- * does: orbit, pan, and dolly.
+ * does: orbit, pan, and dolly (along its direction or towards a point).
  */
 
 #include "Camera_Controller.h"
@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -26,6 +27,26 @@ namespace
 	GLfloat depth_of(const Camera& camera, const glm::vec3& pivot, GLfloat minimum)
 	{
 		return std::max(glm::dot(pivot - camera.get_position(), camera.get_front()), minimum);
+	}
+
+	// Returns the closest and the farthest distances of the dolly, which follow the clip planes of the camera
+	std::pair<GLfloat, GLfloat> dolly_limits(const Camera& camera, const Camera_Control_Params& params)
+	{
+		const GLfloat min_distance{ params.min_distance_in_near_planes * camera.get_near_plane() };
+		return { min_distance, std::max(min_distance, params.max_distance_in_far_planes * camera.get_far_plane()) };
+	}
+
+	// Returns a distance after some notches of the wheel, between the limits of the dolly
+	GLfloat dollied_distance(const Camera& camera, GLfloat distance, GLfloat notches, const Camera_Control_Params& params)
+	{
+		const auto [min_distance, max_distance] = dolly_limits(camera, params);
+		const GLfloat new_distance{ distance * std::pow(params.dolly_factor, notches) };
+
+		// each limit only stops the movement towards it: a distance that is already past it (a far ground, for example) stays, and
+		// does not jump back to the limit
+		if (new_distance < distance)
+			return std::min(distance, std::max(new_distance, min_distance));
+		return std::max(distance, std::min(new_distance, max_distance));
 	}
 } // namespace
 
@@ -72,10 +93,28 @@ void Camera_Controller::pan(Camera& camera, const glm::vec3& pivot, GLfloat dx, 
 
 void Camera_Controller::dolly(Camera& camera, const glm::vec3& pivot, GLfloat notches, const Camera_Control_Params& params)
 {
-	const GLfloat min_distance{ params.min_distance_in_near_planes * camera.get_near_plane() };
-	const GLfloat max_distance{ std::max(min_distance, params.max_distance_in_far_planes * camera.get_far_plane()) };
-	const GLfloat distance{ depth_of(camera, pivot, min_distance) };
-	const GLfloat new_distance{ std::clamp(distance * std::pow(params.dolly_factor, notches), min_distance, max_distance) };
+	const GLfloat distance{ depth_of(camera, pivot, dolly_limits(camera, params).first) };
+	const GLfloat new_distance{ dollied_distance(camera, distance, notches, params) };
 
 	camera.set_position(camera.get_position() + camera.get_front() * (distance - new_distance));
+}
+
+void Camera_Controller::dolly_towards(Camera& camera, const glm::vec3& point, GLfloat notches, const Camera_Control_Params& params)
+{
+	const glm::vec3 offset{ point - camera.get_position() };
+	const GLfloat   depth{ glm::dot(offset, camera.get_front()) };
+	if (depth <= 0.0f)
+		return; // the point is beside or behind the camera, so it is not in the view
+
+	// the camera moves along the line to the point by the same part of it as the depth changes, so the direction to the point, and
+	// with it its place in the view, stays the same
+	const GLfloat new_depth{ dollied_distance(camera, depth, notches, params) };
+	camera.set_position(camera.get_position() + offset * (1.0f - new_depth / depth));
+}
+
+glm::vec3 Camera_Controller::point_along(const Camera& camera, const Ray& ray, const glm::vec3& pivot, const Camera_Control_Params& params)
+{
+	const auto [min_distance, max_distance] = dolly_limits(camera, params);
+	const GLfloat closest{ std::min(2.0f * min_distance, max_distance) };
+	return ray.at(std::clamp(glm::length(pivot - camera.get_position()), closest, max_distance));
 }
