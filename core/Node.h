@@ -142,6 +142,7 @@ public:
 	const Gizmo_Type& get_gizmo_type() const { return gizmo_type; }
 	bool              get_is_visible() const { return is_visible; }
 	bool              get_is_two_sided() const { return is_two_sided; }
+	bool              get_is_shadow_caster() const { return is_shadow_caster; }
 	bool              get_is_movable() const { return is_movable; }
 	bool              get_is_deletable() const { return is_deletable; }
 	bool              get_is_selectable() const { return is_selectable; }
@@ -156,6 +157,15 @@ public:
 	void set_gizmo_type(Gizmo_Type gizmo_type) { this->gizmo_type = gizmo_type; }
 	void set_is_visible(bool is_visible) { this->is_visible = is_visible; }
 	void set_is_two_sided(bool is_two_sided) { this->is_two_sided = is_two_sided; }
+	// Sets whether the node and everything inside it cast shadows from the directional lights (true by default), while the renderer
+	// draws shadows. A node that casts none is still drawn, and still receives the shadows of the others. Meant for the ground of a
+	// scene, which has nothing below it to shadow but spreads the shadow maps over its whole size (without it, the shadows of the
+	// other objects are sharper), and for aids drawn over a scene. A node inside one that casts none keeps its own setting, which
+	// applies again once it is out of it (see casts_shadows). For the shadows of a light, see Directional_Light::set_has_shadows
+	void set_is_shadow_caster(bool is_shadow_caster) { this->is_shadow_caster = is_shadow_caster; }
+	// Returns true if neither the node nor any of its ancestors is set to cast no shadows. The renderer leaves out other nodes too
+	// (see Renderer::is_shadow_caster)
+	bool casts_shadows() const;
 	// Sets whether the user can move the node (true by default): change its position, rotation, and scale in the Properties
 	// window of an editor, and its parent by dragging it in the Scene Graph. A node that cannot be moved still moves with its
 	// parent, and an application can still move it from its code
@@ -259,8 +269,9 @@ protected:
 	Material_Parameters       material_overrides; // material parameters overridden by the node
 
 	// state attributes
-	bool is_visible;            // visibility of the node in the scene
-	bool is_two_sided{ false }; // whether the node is two-sided (for culling)
+	bool is_visible;               // visibility of the node in the scene
+	bool is_two_sided{ false };    // whether the node is two-sided (for culling)
+	bool is_shadow_caster{ true }; // whether the node, with everything inside it, casts shadows
 
 	// hierarchy attributes
 	std::weak_ptr<Node>                parent;   // weak pointer to the parent node

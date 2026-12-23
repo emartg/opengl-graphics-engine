@@ -118,6 +118,14 @@ void Node::rebase_transform(const glm::mat4& old_parent_world, const glm::mat4& 
 	set_scale(scale);
 }
 
+bool Node::casts_shadows() const
+{
+	if (!is_shadow_caster)
+		return false;
+	const auto parent_ptr = parent.lock(); // get shared pointer to parent node (if any)
+	return !parent_ptr || parent_ptr->casts_shadows();
+}
+
 Bounding_Box Node::get_local_bounding_box() const
 {
 	// combine the bounding boxes of the node's own meshes (children are not included)

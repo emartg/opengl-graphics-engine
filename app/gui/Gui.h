@@ -244,6 +244,9 @@ private:
 	void draw_spotlight_controls(Spotlight* spotlight);
 	// Draws controls for a model
 	void draw_model_controls(Node* model);
+	// Draws the check box that tells whether a model or a group, with everything inside it, casts shadows. Inside a group that casts
+	// none it is disabled and unticked, with the reason below it
+	void draw_shadow_caster_control(Node& model);
 	// Draws the material section of the Properties window for a model: the material that is assigned to it, or the ones
 	// that its meshes are drawn with, with the buttons that edit and clear it, and the parameters that the model can change. A group has no
 	// material, and the section says so
