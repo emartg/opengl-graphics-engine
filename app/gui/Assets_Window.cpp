@@ -6,6 +6,7 @@
  */
 
 #include "Assets_Window.h"
+#include "Tooltip.h"
 #include "ImGuiFileDialog.h"
 
 #include "core/Core.h"
@@ -198,7 +199,7 @@ void Assets_Window::draw(const ImVec2& position, const ImVec2& size, ImFont* bol
 
 	// over the scene, what dropping the dragged items does (or why they are refused) replaces the text of the drag source
 	if (!scene_drop_text.empty())
-		ImGui::SetTooltip("%s", scene_drop_text.c_str());
+		Tooltip::show(scene_drop_text);
 
 	if (just_appeared)
 	{                                   // in the first frame the window must not take the focus
@@ -356,7 +357,7 @@ void Assets_Window::draw_toolbar()
 		duplicate_selection();
 	ImGui::EndDisabled();
 	if (!selection.is_empty() && !duplicate_error.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("%s", duplicate_error.c_str());
+		Tooltip::show(duplicate_error);
 	ImGui::BeginDisabled(selection.get_paths().size() != 1);
 	if (button("Rename", false))
 		request_rename();
@@ -393,7 +394,7 @@ void Assets_Window::draw_assets_directory() const
 	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 	ImGui::TextWrapped("Folder: %s", directory.c_str());
 	ImGui::PopStyleColor();
-	ImGui::SetItemTooltip("What is created, imported, moved, or deleted here changes the files of this folder");
+	Tooltip::show_for_item("What is created, imported, moved, or deleted here changes the files of this folder");
 }
 
 void Assets_Window::draw_status() const
@@ -466,7 +467,7 @@ void Assets_Window::draw_grid_view(const std::vector<Row>& rows, const std::vect
 		const bool is_visible{ ImGui::IsItemVisible() };
 		// the whole name (the path, when the search shows it) and the type, unless something is being dragged
 		if (ImGui::GetDragDropPayload() == nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-			ImGui::SetTooltip("%s\n%s", row.name.c_str(), row.type.c_str());
+			Tooltip::show(row.name + "\n" + row.type);
 
 		// the icon and the name are drawn over the item, so that the item stays the last one for what handle_item does
 		if (is_visible)
@@ -1259,7 +1260,7 @@ void Assets_Window::refuse_on_empty_space()
 void Assets_Window::refuse_dragged_items(const std::string& reason)
 {
 	// while the items are over the target, the reason is next to the cursor
-	ImGui::SetTooltip("%s", reason.c_str());
+	Tooltip::show(reason);
 
 	// the payload is only taken (without highlighting the target) to know when the items are dropped, which is when the
 	// reason is also written in the status of the window, where it stays

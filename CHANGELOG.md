@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The tooltips of the App wrap their text at 60 characters, or sooner in a narrower window. A long one was a single line, cut at the edge of the window.
+- The **Reset** buttons of the Properties window of the App keep their width in a narrow side bar, where they shrank until their text could not be read: the field next to them gives up some of its own. Where a label, its field, and its button do not fit in a line, as for the shadow bias of a light, the field and the button are below the label.
 - The dolly of the camera (`Camera_Controller::dolly`) no longer jumps when its pivot is farther than its farthest distance (half the far plane): one notch forward moved the camera at once to that distance, and one backward moved it forward.
 - `Core::find_surface_point()` is right when the camera has moved since the last frame: it uses the view that drew the depth that it reads, and not the current one.
 - The dynamic environment maps show the two-sided objects from both sides and leave out the hidden ones, as the scene does: the reflections and refractions of the materials with a dynamic environment (Mirror and Dynamic Glass) missed the planes seen from above, such as the ground of the example scene, because only their front faces, which look down, were drawn, and they still showed an object after it was hidden.

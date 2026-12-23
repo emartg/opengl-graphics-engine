@@ -289,7 +289,8 @@ private:
 		float              color_picker_width = ImGui::GetContentRegionAvail().x);
 	// Creates a 3-component vector control with a drag field and a reset button for each component (a drag changes the value by
 	// the speed for each pixel, and a double click or Ctrl+click types a value, kept within the limits) and returns true if any of
-	// the components were changed
+	// the components were changed. The button takes the rest of the line, and in a narrow window the field gives up some of its
+	// width, so that the button is never narrower than the given width
 	bool draw_vec3_control(
 		const std::string& label,
 		glm::vec3&         values,
@@ -301,7 +302,8 @@ private:
 		float              reset_value         = 0.0f,
 		float              reset_button_width  = BUTTON_WIDTH,
 		float              reset_button_height = BUTTON_HEIGHT);
-	// Draws a float control with a drag field and a reset button (as draw_vec3_control) and returns true if the value was changed
+	// Draws a float control with a drag field and a reset button (as draw_vec3_control) and returns true if the value was changed.
+	// Both are below the label when the window is too narrow for the three
 	bool draw_float_control(
 		const std::string& label,
 		float&             value,
