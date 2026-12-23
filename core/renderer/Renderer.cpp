@@ -940,7 +940,8 @@ Render_Path Renderer::get_render_path(const Node& node) const
 
 bool Renderer::is_shadow_caster(const Node& node) const
 {
-	return node.get_gizmo_type() == Gizmo_Type::NONE && node.get_local_bounding_box().is_valid() && !is_transparent(node);
+	return node.get_gizmo_type() == Gizmo_Type::NONE && node.casts_shadows() && node.get_local_bounding_box().is_valid() &&
+		!is_transparent(node);
 }
 
 const Shader* Renderer::bind_material(const Material& material, const Node& node, Draw_Stage stage) const
@@ -1063,6 +1064,7 @@ void Renderer::update_shadow_maps()
 	shadow_caster_count          = 0;
 	shadow_instancing_counts     = Instancing_Counts{};
 	shadowless_transparent_count = 0;
+	switched_off_caster_count    = 0;
 	switched_off_light_count     = 0;
 
 	// releases the maps (if any) because of the given reason
@@ -1095,6 +1097,8 @@ void Renderer::update_shadow_maps()
 		}
 		else if (is_transparent(*node))
 			++shadowless_transparent_count;
+		else if (!node->casts_shadows() && node->get_local_bounding_box().is_valid())
+			++switched_off_caster_count; // an opaque object that would cast a shadow
 	}
 
 	// a map for each directional light that lights the frame (see upload_lights) and has shadows, up to the limit, fitted to all the
@@ -1854,8 +1858,13 @@ void Renderer::print_frame_breakdown(
 	}
 	else if (is_shadow_mapping_enabled)
 		out << "  " << ++pass << ". Shadow maps: none (no directional light with shadows lights the frame, or nothing casts a shadow)\n";
-	if (switched_off_light_count > 0 && (is_shadow_mapping_enabled || !shadow_maps.empty()))
-		out << "     " << count(switched_off_light_count, "directional light") << " set to cast no shadows\n";
+	if (is_shadow_mapping_enabled || !shadow_maps.empty())
+	{
+		if (switched_off_light_count > 0)
+			out << "     " << count(switched_off_light_count, "directional light") << " set to cast no shadows\n";
+		if (switched_off_caster_count > 0)
+			out << "     " << count(switched_off_caster_count, "opaque object") << " set to cast no shadows\n";
+	}
 	out << "  " << ++pass << ". Light buffer: " << count(light_count_last_frame, "light")
 		<< (isolated_light_id != 0 ? " (an isolated light)" : "") << ", "
 		<< (is_shadow_mapping_enabled ? shadow_maps.size() : std::size_t{ 0 }) << " with shadows\n";

@@ -296,8 +296,9 @@ public:
 	// that draws it has a G-buffer stage that works and reads no opacity below 1 from the material's textures (the channels
 	// that the shader's descriptor gives as "opacity_channels"); forward otherwise, with the reason
 	Render_Path get_render_path(const Node& node) const;
-	// Returns true if the node is drawn into the shadow maps: it has geometry, and it is not a gizmo nor transparent (the shadow
-	// of a transparent object would be as dark as the one of an opaque object)
+	// Returns true if the node is drawn into the shadow maps: it has geometry, neither it nor an ancestor is set to cast no shadows
+	// (see Node::set_is_shadow_caster), and it is not a gizmo nor transparent (the shadow of a transparent object would be as dark
+	// as the one of an opaque object)
 	bool is_shadow_caster(const Node& node) const;
 
 	// the G-buffer of deferred shading, which exists only while deferred shading is on or a G-buffer view is shown (see
@@ -476,9 +477,9 @@ protected:
 
 	// shadow maps of the directional lights (see get_is_shadow_mapping_enabled): their OpenGL objects, created only while the maps
 	// are drawn, with a layer for each of them, and the size of a map; the maps and the counts of the last frame (the nodes drawn
-	// into each map, those of them drawn with instancing, the transparent nodes left out, the lights left without a map because there
-	// are too many, and those whose own shadows are off); the light whose map is shown (0 for the first one); and the texture unit
-	// of the maps in the composite, after the one of the coverage pass
+	// into each map, those of them drawn with instancing, the transparent nodes left out, the opaque ones set to cast no shadows, the
+	// lights left without a map because there are too many, and those whose own shadows are off); the light whose map is shown (0 for
+	// the first one); and the texture unit of the maps in the composite, after the one of the coverage pass
 	bool                             is_shadow_mapping_enabled{ false };
 	GLuint                           shadow_map_size{ DEFAULT_SHADOW_MAP_SIZE };
 	std::unique_ptr<Shadow_Map_Pass> shadow_map_pass;
@@ -486,6 +487,7 @@ protected:
 	std::size_t                      shadow_caster_count{ 0 };
 	Instancing_Counts                shadow_instancing_counts{};
 	std::size_t                      shadowless_transparent_count{ 0 };
+	std::size_t                      switched_off_caster_count{ 0 };
 	std::size_t                      shadowless_light_count{ 0 };
 	std::size_t                      switched_off_light_count{ 0 };
 	std::uint32_t                    shown_shadow_map_light_id{ 0 };

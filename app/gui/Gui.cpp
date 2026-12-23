@@ -2175,10 +2175,31 @@ void GUI::draw_model_controls(Node* model)
 
 	ImGui::EndDisabled(); // end of the transform
 
-	// below the transform, which keeps its place whatever the material shows
+	// below the transform, which keeps its place whatever the material shows (a node that cannot be moved can still change both)
+	draw_shadow_caster_control(*model);
 	draw_material_section(*model);
 
 	ImGui::PopID(); // use PopID to end the unique id scope for the model
+}
+
+void GUI::draw_shadow_caster_control(Node& model)
+{
+	// the nearest group or model around this one that is set to cast no shadows (if any), which decides for what is inside it
+	auto blocking_node = model.get_parent();
+	while (blocking_node && blocking_node->get_is_shadow_caster()) blocking_node = blocking_node->get_parent();
+
+	bool casts_shadows = model.casts_shadows();
+	ImGui::BeginDisabled(blocking_node != nullptr);
+	if (ImGui::Checkbox("Casts Shadows", &casts_shadows))
+		model.set_is_shadow_caster(casts_shadows);
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip("It casts shadows, with everything inside it, while the Shadows check box of the Debug window is on");
+	if (blocking_node)
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		ImGui::TextWrapped("It is inside '%s', which casts no shadows.", blocking_node->get_name().c_str());
+		ImGui::PopStyleColor();
+	}
 }
 
 void GUI::draw_material_section(Node& model)
