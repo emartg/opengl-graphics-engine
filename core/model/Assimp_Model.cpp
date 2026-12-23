@@ -7,6 +7,7 @@
 #include "Assimp_Model.h"
 
 #include "mesh/Mesh.h"
+#include "mesh/Vertex_Joining.h"
 #include "../asset/Asset_Importer.h"
 #include "../Core.h"
 #include "../Node.h"
@@ -15,6 +16,7 @@
 #include "../shader/Shader.h"
 #include "../texture/Texture.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <utility>
@@ -121,14 +123,22 @@ bool Assimp_Model::read_triangles(const aiMesh& mesh, std::vector<Vertex>& verti
 		vertices.push_back(vertex);
 	}
 
-	// process indices (a face with another number of them would shift the triangles that come after it)
+	// process indices (a face with another number of them would shift the triangles that come after it, and Assimp does not check
+	// in every format that they are smaller than the number of vertices, which the joining of the vertices needs)
 	indices.reserve(static_cast<std::size_t>(mesh.mNumFaces) * 3);
 	for (GLuint i{}; i < mesh.mNumFaces; i++)
 	{
 		const aiFace& face = mesh.mFaces[i];
-		if (face.mNumIndices == 3)
+		if (face.mNumIndices == 3 &&
+			std::ranges::all_of(face.mIndices, face.mIndices + 3, [&mesh](unsigned int index) { return index < mesh.mNumVertices; }))
 			indices.insert(indices.end(), { face.mIndices[0], face.mIndices[1], face.mIndices[2] });
 	}
+	if (const std::size_t triangle_count = indices.size() / 3; triangle_count < mesh.mNumFaces)
+		std::cerr << "[WARNING::ASSIMP_MODEL::read_triangles] Left out " << mesh.mNumFaces - triangle_count << " of the " << mesh.mNumFaces
+				  << " triangles of a mesh, which have an index of no vertex" << std::endl;
+
+	// many files are read as one vertex for each corner of each face: the triangles that share a corner share its vertex
+	join_identical_vertices(vertices, indices);
 	return true;
 }
 

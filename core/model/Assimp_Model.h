@@ -61,9 +61,9 @@ public:
 
 	// Public Static Methods
 	// ---------------------
-	// Reads the vertices and the indices of the triangles of a mesh that was imported with IMPORT_FLAGS (it needs no OpenGL
-	// context). Returns false, and leaves both empty, if the mesh has no triangles (e.g., a mesh of lines, which can have no
-	// normals either)
+	// Reads the vertices and the indices of the triangles of a mesh that was imported with IMPORT_FLAGS, and joins its identical
+	// vertices (it needs no OpenGL context). A triangle with an index of no vertex is left out with a warning. Returns false, and leaves
+	// both empty, if the mesh has no triangles (e.g., a mesh of lines, which can have no normals either)
 	static bool read_triangles(const aiMesh& mesh, std::vector<Vertex>& vertices, std::vector<GLuint>& indices);
 
 private:
