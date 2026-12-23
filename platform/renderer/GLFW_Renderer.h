@@ -77,6 +77,6 @@ private:
 	// screen coordinates, which differ from the pixels of the framebuffer on high-DPI displays)
 	static void get_cursor_in_framebuffer(GLFWwindow* window, double& x, double& y);
 	// Returns true if the cursor is over the scene viewport (Core::get_scene_viewport), where clicks pick, drags move the camera,
-	// and the wheel dollies it
-	static bool is_cursor_in_scene_viewport(GLFWwindow* window);
+	// and the wheel dollies it, and gives its position, as get_cursor_in_framebuffer does
+	static bool is_cursor_in_scene_viewport(GLFWwindow* window, double& x, double& y);
 };

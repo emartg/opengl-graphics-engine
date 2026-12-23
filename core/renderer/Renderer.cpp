@@ -352,6 +352,14 @@ std::optional<GLfloat> Renderer::read_scene_depth(GLint x, GLint y) const
 	return depth;
 }
 
+std::optional<glm::vec3> Renderer::read_scene_point(GLint x, GLint y) const
+{
+	const std::optional<GLfloat> depth{ read_scene_depth(x, y) };
+	if (!depth || *depth >= 1.0f)
+		return std::nullopt; // nothing was drawn there, or only the sky
+	return Camera::unproject(x + 0.5f, y + 0.5f, *depth, offscreen_width, offscreen_height, scene_view_projection);
+}
+
 void Renderer::set_viewport(int width, int height) const
 {
 	glViewport(0, 0, width, height);
@@ -564,6 +572,7 @@ void Renderer::render_scene()
 	const Scene_Viewport scene_viewport{ core->get_scene_viewport() };
 	glm::mat4            projection = camera->get_projection_matrix(scene_viewport.width, scene_viewport.height);
 	glm::mat4            view       = camera->get_view_matrix();
+	scene_view_projection           = projection * view; // the depth of this frame is read with it (see read_scene_point)
 
 	// transpose of the upper-left 3x3 submatrix of the view matrix, used for environment mapping
 	// (i.e., the inverse matrix of the rotation part of the view matrix)

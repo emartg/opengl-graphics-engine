@@ -204,11 +204,12 @@ void GLFW_Renderer::cursor_pos_callback(GLFWwindow* window, double xpos, double 
 
 void GLFW_Renderer::scroll_callback(GLFWwindow* window, double xoffset, double yoffset)
 {
-	if (!is_cursor_in_scene_viewport(window))
+	double x, y;
+	if (!is_cursor_in_scene_viewport(window, x, y))
 		return; // the wheel moves the camera only over the view of the scene
 
-	// delegate the scroll callback to the Input_Manager
-	Core::get_instance()->get_input_manager()->scroll_callback(xoffset, yoffset);
+	// delegate the scroll callback to the Input_Manager, with the place of the cursor, which the camera moves towards
+	Core::get_instance()->get_input_manager()->scroll_callback(xoffset, yoffset, x, y);
 }
 
 void GLFW_Renderer::key_callback(GLFWwindow* window, int key, int scancode, int action, int mods)
@@ -263,9 +264,10 @@ void GLFW_Renderer::mouse_button_callback(GLFWwindow* window, int button, int ac
 		const std::string name{ button == GLFW_MOUSE_BUTTON_RIGHT ? "RMB" : "MIDDLE" };
 		if (action == GLFW_PRESS)
 		{
-			if (ImGui::GetIO().WantCaptureMouse || !is_cursor_in_scene_viewport(window))
+			double x, y;
+			if (ImGui::GetIO().WantCaptureMouse || !is_cursor_in_scene_viewport(window, x, y))
 				return; // a drag of the camera starts only over the view, not over the GUI or outside the scene viewport
-			Core::get_instance()->get_input_manager()->mouse_button_callback(name + "_PRESSED");
+			Core::get_instance()->get_input_manager()->mouse_button_callback(name + "_PRESSED", x, y);
 		}
 		else if (action == GLFW_RELEASE) // a release always ends the drag, also over the GUI
 			Core::get_instance()->get_input_manager()->mouse_button_callback(name + "_RELEASED");
@@ -290,9 +292,8 @@ void GLFW_Renderer::get_cursor_in_framebuffer(GLFWwindow* window, double& x, dou
 	}
 }
 
-bool GLFW_Renderer::is_cursor_in_scene_viewport(GLFWwindow* window)
+bool GLFW_Renderer::is_cursor_in_scene_viewport(GLFWwindow* window, double& x, double& y)
 {
-	double x, y;
 	get_cursor_in_framebuffer(window, x, y);
 	return Core::get_instance()->get_scene_viewport().contains(x, y);
 }

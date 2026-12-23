@@ -144,6 +144,9 @@ public:
 	// Returns the point of the world that is drawn at a point of a view of the given size in pixels (from its top-left corner) with
 	// the given depth, as the depth buffer stores it (0 at the near plane, 1 at the far plane): the inverse of the projection
 	glm::vec3 unproject(GLfloat x, GLfloat y, GLfloat depth, GLuint width, GLuint height) const;
+	// The same with the product of the projection and view matrices of the image that has the depth, for an image that was drawn
+	// before the camera moved
+	static glm::vec3 unproject(GLfloat x, GLfloat y, GLfloat depth, GLuint width, GLuint height, const glm::mat4& view_projection);
 
 	// Processes input received from any keyboard-like input system.
 	// Accepts input parameter in the form of defined enum class (to abstract it from windowing systems)

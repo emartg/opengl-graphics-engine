@@ -350,6 +350,14 @@ TEST(CameraTest, UnprojectingAProjectedPointGivesThePointBack)
 	EXPECT_NEAR(back.y, point.y, 1e-2f);
 	EXPECT_NEAR(back.z, point.z, 1e-2f);
 
+	// the image that was drawn still gives the point after the camera has moved, with the matrices that it was drawn with
+	const glm::mat4 view_projection{ camera.get_projection_matrix(width, height) * camera.get_view_matrix() };
+	const glm::vec3 position{ camera.get_position() };
+	camera.set_position(position + glm::vec3{ 1.0f, -2.0f, 3.0f });
+	const glm::vec3 after_moving{ Camera::unproject(x, y, depth, width, height, view_projection) };
+	EXPECT_NEAR(glm::length(after_moving - point), 0.0f, 1e-2f);
+	camera.set_position(position);
+
 	// the ray through that pixel passes through the point
 	const Ray       ray{ camera.get_ray(x, y, width, height) };
 	const glm::vec3 to_point{ point - ray.origin };

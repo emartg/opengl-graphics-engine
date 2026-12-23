@@ -394,12 +394,7 @@ std::optional<glm::vec3> Core::find_surface_point(GLdouble x, GLdouble y) const
 		return std::nullopt;
 
 	// the pixel of the offscreen image under the point (the image has the size of the scene viewport)
-	const GLint                  pixel_x{ static_cast<GLint>(x - viewport.x) };
-	const GLint                  pixel_y{ static_cast<GLint>(y - viewport.y) };
-	const std::optional<GLfloat> depth{ renderer->read_scene_depth(pixel_x, pixel_y) };
-	if (!depth || *depth >= 1.0f)
-		return std::nullopt; // nothing was drawn there, or only the sky
-	return camera->unproject(pixel_x + 0.5f, pixel_y + 0.5f, *depth, viewport.width, viewport.height);
+	return renderer->read_scene_point(static_cast<GLint>(x - viewport.x), static_cast<GLint>(y - viewport.y));
 }
 
 std::optional<Ray> Core::get_scene_ray(GLdouble x, GLdouble y) const
