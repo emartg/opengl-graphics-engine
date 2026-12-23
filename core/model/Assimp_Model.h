@@ -8,10 +8,13 @@
 
 #include "Model.h"
 
+#include "mesh/Mesh_Geometry.h" // defines the Vertex struct
+
 #include <iostream>
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <vector>
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -29,9 +32,17 @@ enum class Texture_Type;
 class Assimp_Model : public Model
 {
 public:
+	// Public Constants
+	// ----------------
+	// Post-processing steps of Assimp that every file is read with. The faces of a mesh are separated by their type, so that
+	// each mesh holds only triangles, only lines, or only points
+	static constexpr unsigned int IMPORT_FLAGS{ aiProcess_Triangulate | aiProcess_SortByPType | aiProcess_FlipUVs | aiProcess_GenNormals |
+												aiProcess_PreTransformVertices }; // bake node transformations into vertices
+
 	// Constructors
 	// ------------
-	// Constructor that loads a model from a file
+	// Constructor that loads a model from a file. Only the triangles of the file are loaded: its lines and points are left out
+	// with a warning (a model of a file with nothing else has no meshes)
 	Assimp_Model(
 		const std::string& name,
 		std::string const& path,
@@ -47,6 +58,13 @@ public:
 	// Destructor
 	// ----------
 	~Assimp_Model() = default;
+
+	// Public Static Methods
+	// ---------------------
+	// Reads the vertices and the indices of the triangles of a mesh that was imported with IMPORT_FLAGS (it needs no OpenGL
+	// context). Returns false, and leaves both empty, if the mesh has no triangles (e.g., a mesh of lines, which can have no
+	// normals either)
+	static bool read_triangles(const aiMesh& mesh, std::vector<Vertex>& vertices, std::vector<GLuint>& indices);
 
 private:
 	// Private Attributes
@@ -67,7 +85,7 @@ private:
 	// and repeats this process on its children nodes (if any)
 	void process_node(aiNode* node, const aiScene* scene);
 
-	// Processes a mesh and returns a shared pointer to the resulting Mesh object
+	// Processes a mesh and returns a shared pointer to the resulting Mesh object, or nullptr if the mesh has no triangles
 	std::shared_ptr<Mesh> process_mesh(aiMesh* mesh, const aiScene* scene);
 
 	// Loads the material textures of a mesh
