@@ -17,6 +17,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <utility>
 
 namespace
 {
@@ -93,6 +94,44 @@ Assimp_Model::Assimp_Model(
 	load_assimp_model(path); // load the model from the specified path
 }
 
+// Public Static Methods
+// ---------------------
+bool Assimp_Model::read_triangles(const aiMesh& mesh, std::vector<Vertex>& vertices, std::vector<GLuint>& indices)
+{
+	vertices.clear();
+	indices.clear();
+
+	// Assimp generates no normals for the lines and the points, so the normals are only read once the mesh is known to have triangles
+	if (!(mesh.mPrimitiveTypes & aiPrimitiveType_TRIANGLE) || !mesh.HasPositions() || !mesh.HasNormals())
+		return false;
+
+	// process vertices
+	vertices.reserve(mesh.mNumVertices);
+	for (GLuint i{}; i < mesh.mNumVertices; i++)
+	{
+		Vertex vertex;
+		// process vertex positions, normals and texture coordinates (if available)
+		vertex.position = glm::vec3{ mesh.mVertices[i].x, mesh.mVertices[i].y, mesh.mVertices[i].z };
+		vertex.normal   = glm::vec3{ mesh.mNormals[i].x, mesh.mNormals[i].y, mesh.mNormals[i].z };
+		// if the mesh doesn't contain texture coordinates, set them to (0, 0)
+		vertex.tex_coords =
+			mesh.mTextureCoords[0] ? glm::vec2{ mesh.mTextureCoords[0][i].x, mesh.mTextureCoords[0][i].y } : glm::vec2{ 0.0f };
+
+		// add the vertex to the vertices vector
+		vertices.push_back(vertex);
+	}
+
+	// process indices (a face with another number of them would shift the triangles that come after it)
+	indices.reserve(static_cast<std::size_t>(mesh.mNumFaces) * 3);
+	for (GLuint i{}; i < mesh.mNumFaces; i++)
+	{
+		const aiFace& face = mesh.mFaces[i];
+		if (face.mNumIndices == 3)
+			indices.insert(indices.end(), { face.mIndices[0], face.mIndices[1], face.mIndices[2] });
+	}
+	return true;
+}
+
 // Private Methods
 // ---------------
 void Assimp_Model::load_assimp_model(std::string const& path)
@@ -100,11 +139,7 @@ void Assimp_Model::load_assimp_model(std::string const& path)
 	Assimp::Importer importer;
 
 	// read file via Assimp (the second argument of ReadFile is a combination of post-processing options)
-	const aiScene* scene = importer.ReadFile(
-		path,
-		aiProcess_Triangulate | aiProcess_FlipUVs | aiProcess_GenNormals |
-			aiProcess_PreTransformVertices // bake node transformations into vertices
-	);
+	const aiScene* scene = importer.ReadFile(path, IMPORT_FLAGS);
 
 	// check for errors in the importing process
 	if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
@@ -146,17 +181,19 @@ void Assimp_Model::load_assimp_model(std::string const& path)
 	process_node(scene->mRootNode, scene);
 	imported_materials.clear(); // the meshes and the material library keep the materials
 
-	std::cout << "[SUCCESS::ASSIMP_MODEL::load_assimp_model] Model loaded successfully from:\n\t" << path << std::endl;
+	if (meshes.empty())
+		std::cerr << "[WARNING::ASSIMP_MODEL::load_assimp_model] The model has nothing to draw, since there are no triangles in:\n\t"
+				  << path << std::endl;
+	else
+		std::cout << "[SUCCESS::ASSIMP_MODEL::load_assimp_model] Model loaded successfully from:\n\t" << path << std::endl;
 }
 
 void Assimp_Model::process_node(aiNode* node, const aiScene* scene)
 {
-	// process each mesh located at the current node
+	// process each mesh located at the current node (the ones without triangles are left out)
 	for (GLuint i{}; i < node->mNumMeshes; i++)
-	{
-		aiMesh* mesh = scene->mMeshes[node->mMeshes[i]];
-		meshes.emplace_back(process_mesh(mesh, scene));
-	}
+		if (auto mesh = process_mesh(scene->mMeshes[node->mMeshes[i]], scene))
+			meshes.push_back(std::move(mesh));
 
 	// recursively process each of the children's nodes (if any)
 	for (GLuint i{}; i < node->mNumChildren; i++) process_node(node->mChildren[i], scene);
@@ -172,41 +209,12 @@ std::shared_ptr<Mesh> Assimp_Model::process_mesh(aiMesh* mesh, const aiScene* sc
 	// material of the mesh, created from the textures of its imported material (shared by the meshes that use it)
 	std::shared_ptr<Material> mesh_material;
 
-	// process vertices
-	for (GLuint i{}; i < mesh->mNumVertices; i++)
+	// process vertices and indices, and leave out a mesh of lines or points, which the engine does not draw
+	if (!read_triangles(*mesh, vertices, indices))
 	{
-		Vertex vertex;
-		// process vertex positions, normals and texture coordinates (if available)
-		glm::vec3 vector;
-		vector.x        = mesh->mVertices[i].x;
-		vector.y        = mesh->mVertices[i].y;
-		vector.z        = mesh->mVertices[i].z;
-		vertex.position = vector;
-		vector.x        = mesh->mNormals[i].x;
-		vector.y        = mesh->mNormals[i].y;
-		vector.z        = mesh->mNormals[i].z;
-		vertex.normal   = vector;
-		if (mesh->mTextureCoords[0]) // does the mesh contain texture coordinates?
-		{
-			glm::vec2 vec;
-			vec.x             = mesh->mTextureCoords[0][i].x;
-			vec.y             = mesh->mTextureCoords[0][i].y;
-			vertex.tex_coords = vec;
-		}
-		else // if the mesh doesn't contain texture coordinates, set them to (0, 0)
-		{
-			vertex.tex_coords = glm::vec2(0.0f);
-		}
-
-		// add the vertex to the vertices vector
-		vertices.push_back(vertex);
-	}
-
-	// process indices
-	for (GLuint i{}; i < mesh->mNumFaces; i++)
-	{
-		aiFace face = mesh->mFaces[i];
-		for (GLuint j{}; j < face.mNumIndices; j++) indices.push_back(face.mIndices[j]);
+		std::cerr << "[WARNING::ASSIMP_MODEL::process_mesh] Skipped " << mesh->mNumFaces << " line(s) or point(s) of \"" << file_name
+				  << "\": only the triangles of a model are drawn" << std::endl;
+		return nullptr;
 	}
 
 	// process material (load all supported types of texture maps), unless it was already processed for another mesh
