@@ -291,6 +291,14 @@ TEST(RendererTest, ReservesTheTextureUnitsAfterTheTextureSlots)
 	EXPECT_LT(Renderer::ENVIRONMENT_MAP_UNIT, 16u);
 }
 
+TEST(RendererTest, TheShadowsAreOnByDefaultAndCanBeSwitchedOff)
+{
+	Test_Renderer renderer;
+	EXPECT_TRUE(renderer.get_is_shadow_mapping_enabled());
+	renderer.set_is_shadow_mapping_enabled(false);
+	EXPECT_FALSE(renderer.get_is_shadow_mapping_enabled());
+}
+
 TEST(RendererTest, TheSizeOfTheShadowMapsCanBeSetWithinItsLimits)
 {
 	Test_Renderer renderer;

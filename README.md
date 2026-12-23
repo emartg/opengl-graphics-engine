@@ -20,11 +20,12 @@ A **modular, extensible 3D graphics engine** built from scratch with OpenGL 4.5.
 - **Reflection & Refraction** - Dynamic per-object environment maps with ping-pong buffering to avoid recursion.
 - **Transparency & Blending** - Alpha channel support with back-to-front sorting for correct blending.
 - **Deferred Shading** - The opaque objects whose shaders have a G-buffer stage are drawn into a G-buffer and lit once per pixel, and the other objects are drawn forward after them; on by default, with a switch and debug views in the Debug window.
+- **Shadows** - The directional lights cast shadows from the opaque objects, with the holes of their cut-out textures, onto everything that is lit, in both render paths and in the environment maps; on by default, with settings for each light, a switch for each object, and a debug view of the shadow maps.
 - **Color Picking & Outlining** - Click-to-select objects using off-screen color encoding; selected objects are highlighted with a depth-aware outline.
 - **ImGui Editor** - Rich GUI panels, arranged in a left and a right side bar around the view of the scene:
   - *Scene Graph* - tree view with drag-and-drop reparenting.
   - *Properties* - real-time editing of transforms, light parameters, etc., and a material section for each model: its material, with the parameters of its shader, which the model can change for itself, with each override marked and reset on its own.
-  - *Debug* - visualisation modes (Normal, Inverted Colors, Picking Colors, Grid Overlay, views of the G-buffer of deferred shading, the render path of each pixel, the difference of the frame drawn forward and with deferred shading, and the shadow map of a directional light), performance stats, the objects by render path, and the rendering settings: frustum culling, instancing, deferred shading (on by default), a light that alone lights the frame, and a breakdown of the next frame in the console.
+  - *Debug* - visualisation modes (Normal, Inverted Colors, Picking Colors, Grid Overlay, views of the G-buffer of deferred shading, the render path of each pixel, the difference of the frame drawn forward and with deferred shading, and the shadow map of a directional light), performance stats, the objects by render path, and the rendering settings: frustum culling, instancing, deferred shading and shadows (both on by default), a light that alone lights the frame, and a breakdown of the next frame in the console.
   - *Assets* - browse the folders and assets of the assets directory (whose path on disk the panel shows) as a grid of icons or as a list, select them, and create, rename, move (by dragging), duplicate, and delete folders and assets; create materials and import models (with the files that they refer to), skyboxes, and textures by copying them into the assets; double-click a material to edit it; drag a model, a shape, or a light onto the scene to place it, a skybox to use it, and a material onto a model (in the scene or in the *Scene Graph*) to give it to that model.
   - *Material Editor* - create, duplicate, rename, and edit materials (parameters, which of them objects cannot override, textures, environment map) while the scene is rendered with them, and save them to (or reload them from) their descriptor files.
 - **Shapes, Lights, and Scenes as Data** - Built-in cubes, spheres, cylinders, and planes and the three kinds of light described by small descriptor files in metres, sample skyboxes made by the project, scenes in any unit of length, and two sample scenes in the App (the example scene of basic shapes and a workshop with imported models).
@@ -172,7 +173,7 @@ The captures are taken on a virtual display with Mesa's software renderer (the f
 
 This engine is a **beta prototype** (v0.10.0) - functional and usable, but not production-ready. Known limitations include:
 
-- No shadows, normal mapping, or physically based materials yet.
+- No normal mapping or physically based materials yet, and only the directional lights cast shadows.
 - Transparent objects become expensive (>500 objects).
 - Dynamic environment maps are computationally heavy (>10 reflective objects).
 - Materials can be created, edited, saved, and overridden for each object from the editor, but their shader cannot be changed.

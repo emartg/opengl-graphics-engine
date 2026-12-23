@@ -260,7 +260,7 @@ public:
 	// not; the light gizmos count as Render_Path::FORWARD_GIZMO)
 	std::size_t get_render_path_node_count(Render_Path path) const;
 
-	// whether the directional lights cast shadows (off by default): their shadow maps are drawn before each frame, and read by
+	// whether the directional lights cast shadows (on by default): their shadow maps are drawn before each frame, and read by
 	// every shader that lights a surface with compute_lighting (resources/shaders/include/lighting.glsl), in both paths and in the
 	// environment maps. The maps are also drawn while the Shadow Map view is shown, so that it always has one to show, but then the
 	// lighting does not read them
@@ -481,7 +481,7 @@ protected:
 	// into each map, those of them drawn with instancing, the transparent nodes left out, the opaque ones set to cast no shadows, the
 	// lights left without a map because there are too many, and those whose own shadows are off); the light whose map is shown (0 for
 	// the first one); and the texture unit of the maps in the composite, after the one of the coverage pass
-	bool                             is_shadow_mapping_enabled{ false };
+	bool                             is_shadow_mapping_enabled{ true };
 	GLuint                           shadow_map_size{ DEFAULT_SHADOW_MAP_SIZE };
 	std::unique_ptr<Shadow_Map_Pass> shadow_map_pass;
 	std::vector<Shadow_Map>          shadow_maps;
