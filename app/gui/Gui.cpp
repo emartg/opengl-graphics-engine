@@ -20,6 +20,7 @@
 #include <variant>
 
 #include "Gui.h"
+#include "Tooltip.h"
 #include "ImGuiFileDialog.h"
 
 #include "core/Core.h"
@@ -49,11 +50,27 @@
 // Namespace for the layout of the drag fields (unnamed to limit scope to this file)
 namespace
 {
+	// The narrowest that a drag field gets to leave room for the button next to it
+	constexpr float MIN_DRAG_FIELD_WIDTH{ 50.0f };
+
 	// Returns the width of a drag field that takes the place of an input field of the given width and its two arrow buttons, so that
-	// the layout of the windows does not change
-	float drag_field_width(float input_field_width)
+	// the layout of the windows does not change. In a narrow window the field is narrower, so that the button that follows it in the
+	// line keeps the given width
+	float drag_field_width(float input_field_width, float button_width)
 	{
-		return input_field_width + 2.0f * (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x);
+		const float spacing{ ImGui::GetStyle().ItemSpacing.x };
+		const float full_width{ input_field_width + 2.0f * (ImGui::GetFrameHeight() + spacing) };
+		return std::clamp(
+			ImGui::GetContentRegionAvail().x - spacing - button_width,
+			std::min(MIN_DRAG_FIELD_WIDTH, full_width),
+			full_width);
+	}
+
+	// Draws the Reset button that follows a drag field, which takes the rest of the line and is never narrower than the given width.
+	// Returns true if it was pressed
+	bool draw_reset_button(float min_width, float height)
+	{
+		return ImGui::Button("Reset", ImVec2{ std::max(ImGui::GetContentRegionAvail().x, min_width), height });
 	}
 } // namespace
 
@@ -1051,7 +1068,7 @@ void GUI::draw_debug_window()
 		bool is_deferred_shading_checked = renderer->get_is_deferred_shading_enabled();
 		if (ImGui::Checkbox("Deferred Shading", &is_deferred_shading_checked))
 			renderer->set_is_deferred_shading_enabled(is_deferred_shading_checked);
-		ImGui::SetItemTooltip(
+		Tooltip::show_for_item(
 			"The opaque objects whose shaders have a G-buffer stage are drawn into the G-buffer and lit once per pixel; the others "
 			"are drawn forward");
 
@@ -1059,7 +1076,7 @@ void GUI::draw_debug_window()
 		bool is_shadow_mapping_checked = renderer->get_is_shadow_mapping_enabled();
 		if (ImGui::Checkbox("Shadows", &is_shadow_mapping_checked))
 			renderer->set_is_shadow_mapping_enabled(is_shadow_mapping_checked);
-		ImGui::SetItemTooltip(
+		Tooltip::show_for_item(
 			"The opaque objects cast shadows from the directional lights, whose shadow maps are drawn before each frame; the transparent "
 			"objects cast none");
 
@@ -1083,7 +1100,7 @@ void GUI::draw_debug_window()
 			ImGui::EndCombo();
 		}
 		else // the tooltip would cover the open list
-			ImGui::SetItemTooltip(
+			Tooltip::show_for_item(
 				"The width and height of the shadow map of each light, in texels: a larger map has finer edges, and takes "
 				"four times the memory for twice the size");
 
@@ -1505,7 +1522,7 @@ void GUI::draw_material_editor_window()
 	ImGui::InputText("##MaterialName", material_name_buffer.data(), material_name_buffer.size());
 	ImGui::EndDisabled();
 	if (is_default_material)
-		ImGui::SetItemTooltip("The default material cannot be renamed");
+		Tooltip::show_for_item("The default material cannot be renamed");
 	if (ImGui::IsItemDeactivatedAfterEdit() && material.get_name() != material_name_buffer.data())
 	{
 		std::string error;
@@ -1521,7 +1538,7 @@ void GUI::draw_material_editor_window()
 	const std::string file = material.get_file_path().empty() ? "Not saved yet" : material.get_file_path().filename().string();
 	ImGui::Text("File: %s", file.c_str());
 	if (!material.get_file_path().empty())
-		ImGui::SetItemTooltip("%s", material.get_file_path().string().c_str());
+		Tooltip::show_for_item(material.get_file_path().string());
 
 	// controls of the parameters, textures, and environment map of the material (the changes are seen immediately on
 	// every object that uses it, since the objects share the material)
@@ -1946,7 +1963,7 @@ void GUI::draw_directional_light_controls(Directional_Light* directional_light)
 	bool has_shadows = directional_light->get_has_shadows();
 	if (ImGui::Checkbox("Cast Shadows", &has_shadows))
 		directional_light->set_has_shadows(has_shadows);
-	ImGui::SetItemTooltip("The objects cast shadows from this light, while the Shadows check box of the Debug window is on");
+	Tooltip::show_for_item("The objects cast shadows from this light, while the Shadows check box of the Debug window is on");
 	if (has_shadows)
 	{
 		GLfloat shadow_bias = directional_light->get_shadow_bias();
@@ -1961,7 +1978,7 @@ void GUI::draw_directional_light_controls(Directional_Light* directional_light)
 				Directional_Light::DEFAULT_SHADOW_BIAS))
 			directional_light->set_shadow_bias(shadow_bias);
 		ImGui::EndGroup();
-		ImGui::SetItemTooltip(
+		Tooltip::show_for_item(
 			"Multiplies the distance, calculated for each surface, that keeps it from shadowing itself: a larger value "
 			"removes stripes on the lit surfaces, and a smaller one brings a shadow closer to its object");
 
@@ -1978,7 +1995,7 @@ void GUI::draw_directional_light_controls(Directional_Light* directional_light)
 				"%d",
 				ImGuiSliderFlags_AlwaysClamp))
 			directional_light->set_shadow_filter_radius(shadow_filter_radius);
-		ImGui::SetItemTooltip("How far the edges of the shadows are softened, in texels of the shadow map (0 for the sharpest edge)");
+		Tooltip::show_for_item("How far the edges of the shadows are softened, in texels of the shadow map (0 for the sharpest edge)");
 	}
 
 	ImGui::PopID(); // use PopID to end the unique id scope for the directional light
@@ -2193,7 +2210,7 @@ void GUI::draw_shadow_caster_control(Node& model)
 	if (ImGui::Checkbox("Casts Shadows", &casts_shadows))
 		model.set_is_shadow_caster(casts_shadows);
 	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("It casts shadows, with everything inside it, while the Shadows check box of the Debug window is on");
+	Tooltip::show_for_item("It casts shadows, with everything inside it, while the Shadows check box of the Debug window is on");
 	if (blocking_node)
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -2272,7 +2289,7 @@ void GUI::draw_material_section(Node& model)
 			model.set_material(nullptr);
 			log_material_assignment(model, nullptr);
 		}
-		ImGui::SetItemTooltip("Each mesh is drawn with its own material (e.g., an imported one) or the Default material");
+		Tooltip::show_for_item("Each mesh is drawn with its own material (e.g., an imported one) or the Default material");
 		for (const auto& library_material : material_library->get_materials())
 		{
 			const bool is_selected = library_material == assigned;
@@ -2301,7 +2318,7 @@ void GUI::draw_material_section(Node& model)
 			model.set_material(nullptr);
 			log_material_assignment(model, nullptr);
 		}
-		ImGui::SetItemTooltip("Removes the assigned material: each mesh is drawn with its own material or the Default material");
+		Tooltip::show_for_item("Removes the assigned material: each mesh is drawn with its own material or the Default material");
 		ImGui::EndDisabled();
 	}
 	else
@@ -2331,7 +2348,7 @@ void GUI::draw_material_header(const Material& material, const std::string& deta
 	ImGui::TextUnformatted((material.get_name() + (is_unsaved ? " *" : "")).c_str());
 	ImGui::PopFont();
 	if (is_unsaved)
-		ImGui::SetItemTooltip("The material has unsaved changes");
+		Tooltip::show_for_item("The material has unsaved changes");
 	ImGui::TextDisabled("%s", detail.c_str());
 	ImGui::EndGroup();
 }
@@ -2371,7 +2388,7 @@ void GUI::draw_object_parameter_controls(Node& model)
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
 			ImGui::TextUnformatted(label.c_str());
 			ImGui::PopStyleColor();
-			ImGui::SetItemTooltip("The model has its own value: the material gives another");
+			Tooltip::show_for_item("The model has its own value: the material gives another");
 			ImGui::SameLine(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH + ImGui::GetCursorPosX());
 			if (ImGui::Button("Reset", ImVec2{ BUTTON_WIDTH, 0.0f }))
 			{
@@ -2379,7 +2396,7 @@ void GUI::draw_object_parameter_controls(Node& model)
 				std::cout << "[INFO::GUI::draw_object_parameter_controls] Removed the override '" << parameter.name << "' of the node '"
 						  << model.get_name() << "' (id " << model.get_id() << "): its materials give the value" << std::endl;
 			}
-			ImGui::SetItemTooltip("The model is drawn with the value of its material again");
+			Tooltip::show_for_item("The model is drawn with the value of its material again");
 		}
 		else
 			ImGui::TextUnformatted(label.c_str());
@@ -2423,7 +2440,7 @@ void GUI::draw_object_parameter_controls(Node& model)
 		std::cout << "[INFO::GUI::draw_object_parameter_controls] Removed " << overrides.size() << " override(s) of the node '"
 				  << model.get_name() << "' (id " << model.get_id() << "): its materials give all its values" << std::endl;
 	}
-	ImGui::SetItemTooltip("The model is drawn with the values of its materials again");
+	Tooltip::show_for_item("The model is drawn with the values of its materials again");
 	ImGui::EndDisabled();
 
 	// a drag changes the value on every frame, so the override is logged once, when the control is let go
@@ -2504,7 +2521,7 @@ void GUI::draw_create_material_popup()
 					if (!list_material_shaders)
 					{
 						ImGui::PopStyleColor();
-						ImGui::SetItemTooltip("This shader has no material parameters (e.g., an internal shader of the renderer)");
+						Tooltip::show_for_item("This shader has no material parameters (e.g., an internal shader of the renderer)");
 					}
 					if (is_selected)
 						ImGui::SetItemDefaultFocus();
@@ -2607,7 +2624,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 			material.set_is_override_allowed(parameter_name, is_allowed);
 			unsaved_materials.insert(&material);
 		}
-		ImGui::SetItemTooltip("When unchecked, objects drawn with this material use its value, not their own");
+		Tooltip::show_for_item("When unchecked, objects drawn with this material use its value, not their own");
 		ImGui::Spacing(); // it ends the controls of the parameter, apart from the name of the next one
 	};
 
@@ -2692,7 +2709,7 @@ void GUI::draw_material_texture_controls(Material& material)
 			has_texture ? std::filesystem::path{ it->second->get_texture_path() }.filename().string() : std::string{ "None" };
 		ImGui::Text("%s: %s", slot.c_str(), texture_name.c_str());
 		if (has_texture)
-			ImGui::SetItemTooltip("%s", it->second->get_texture_path().c_str());
+			Tooltip::show_for_item(it->second->get_texture_path());
 
 		// buttons to load an image file as the texture of the slot, and to clear the slot
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - 2.0f * BUTTON_WIDTH - ImGui::GetStyle().ItemSpacing.x + ImGui::GetCursorPosX());
@@ -2827,7 +2844,7 @@ bool GUI::draw_vec3_control(
 		ImGui::PushID(component); // a unique id scope for each component
 		ImGui::Text("  %s  ", COMPONENT_NAMES[component]);
 		ImGui::SameLine();
-		ImGui::SetNextItemWidth(drag_field_width(input_field_width));
+		ImGui::SetNextItemWidth(drag_field_width(input_field_width, reset_button_width));
 		if (ImGui::DragFloat(
 				"##value",
 				&values[component],
@@ -2838,7 +2855,7 @@ bool GUI::draw_vec3_control(
 				ImGuiSliderFlags_AlwaysClamp))
 			value_changed = true;
 		ImGui::SameLine();
-		if (ImGui::Button("Reset", ImVec2(ImGui::GetContentRegionAvail().x, reset_button_height)))
+		if (draw_reset_button(reset_button_width, reset_button_height))
 		{                                    // if the Reset button is pressed
 			values[component] = reset_value; // reset the component to the reset value
 			value_changed     = true;
@@ -2898,13 +2915,16 @@ bool GUI::draw_float_control(
 	ImGui::Text("%s", label.c_str()); // display the label for the control
 
 	// a drag field (as in draw_vec3_control): a drag changes the value by the speed for each pixel, and a double click or Ctrl+click
-	// types a value, which is kept within the limits
-	ImGui::SameLine();
-	ImGui::SetNextItemWidth(drag_field_width(input_field_width));
+	// types a value, which is kept within the limits. In a window too narrow for the three, the field and the button are below the label
+	const float spacing{ ImGui::GetStyle().ItemSpacing.x };
+	const float width_after_label{ ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(label.c_str()).x - spacing };
+	if (width_after_label >= MIN_DRAG_FIELD_WIDTH + spacing + reset_button_width)
+		ImGui::SameLine();
+	ImGui::SetNextItemWidth(drag_field_width(input_field_width, reset_button_width));
 	if (ImGui::DragFloat("##val", &value, speed, min_input_field_value, max_input_field_value, "%.2f", ImGuiSliderFlags_AlwaysClamp))
 		value_changed = true;
 	ImGui::SameLine();
-	if (ImGui::Button("Reset", ImVec2(ImGui::GetContentRegionAvail().x, reset_button_height)))
+	if (draw_reset_button(reset_button_width, reset_button_height))
 	{                                // if the Reset button is pressed
 		value         = reset_value; // reset the value to the reset value
 		value_changed = true;        // set the value_changed flag to true
