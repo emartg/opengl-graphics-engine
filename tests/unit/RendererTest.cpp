@@ -309,6 +309,15 @@ TEST(RendererTest, TheSizeOfTheShadowMapsCanBeSetWithinItsLimits)
 	EXPECT_EQ(renderer.get_shadow_map_size(), 4096u);
 }
 
+TEST(RendererTest, TheCutOutShadowMapShaderHasRoomForTheTexturesOfEveryShader)
+{
+	// every texture slot of a shader can be one that it reads as opacity
+	std::ifstream     stream{ std::filesystem::path{ ENGINE_UNIT_TESTS_RESOURCES_DIR } / "shaders" / "shadow_map_cut_out.frag.glsl" };
+	std::stringstream text;
+	text << stream.rdbuf();
+	EXPECT_NE(text.str().find("MAX_OPACITY_MAPS	= " + std::to_string(Shader_Library::MAX_TEXTURE_SLOTS) + ";"), std::string::npos);
+}
+
 TEST(RendererTest, TheLightingIncludeUsesTheUnitAndTheBindingPointsOfTheRenderer)
 {
 	// the shaders fix the numbers themselves, so that every program that includes the file has them; they must be the renderer's

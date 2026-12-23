@@ -373,6 +373,7 @@ bool Renderer::set_shaders(const Shader_Library& shader_library)
 		{ "Equirectangular to Cubemap Shader", &equirect_to_cubemap_shader },
 		{ "Deferred Lighting Shader", &deferred_lighting_shader },
 		{ "Shadow Map Shader", &shadow_map_shader },
+		{ "Cut-Out Shadow Map Shader", &cut_out_shadow_map_shader },
 	};
 
 	bool has_all_shaders = true;
@@ -553,7 +554,7 @@ void Renderer::render_scene()
 
 	// ensure camera and shaders are valid before proceeding
 	if (!camera || !single_albedo_shader || !screen_quad_shader || !picking_shader || !skybox_shader || !equirect_to_cubemap_shader ||
-		!deferred_lighting_shader || !shadow_map_shader)
+		!deferred_lighting_shader || !shadow_map_shader || !cut_out_shadow_map_shader)
 	{ // if any of them are null, print an error message and return
 		std::cerr << "[ERROR::RENDERER::render_scene] Camera or shaders aren't set up correctly" << std::endl;
 		return;
@@ -927,13 +928,8 @@ Render_Path Renderer::get_render_path(const Node& node) const
 
 		// a texture that the shader reads as opacity, with a texel below 1, may blend (the G-buffer stage discards only the
 		// texels that are cut out)
-		for (const auto& [slot, channel] : shader->get_opacity_channels())
-		{
-			const auto texture = material->get_textures().find(slot);
-			if (texture != material->get_textures().end() && texture->second && channel >= 0 && channel < 4 &&
-				texture->second->get_lowest_channel_values()[channel] < 1.0f)
-				return Render_Path::FORWARD_TRANSLUCENT_TEXTURE;
-		}
+		if (!material->get_opacity_maps().empty())
+			return Render_Path::FORWARD_TRANSLUCENT_TEXTURE;
 	}
 	return Render_Path::DEFERRED;
 }
@@ -944,14 +940,37 @@ bool Renderer::is_shadow_caster(const Node& node) const
 		!is_transparent(node);
 }
 
-const Shader* Renderer::bind_material(const Material& material, const Node& node, Draw_Stage stage) const
+const Shader& Renderer::bind_shadow_map_shader(const Material& material) const
 {
-	// a shadow map holds only depths, so one program draws every material, and it needs only the place of the node
-	if (stage == Draw_Stage::SHADOW)
+	const auto opacity_maps = material.get_opacity_maps();
+	if (opacity_maps.empty())
 	{
 		shadow_map_shader->use();
-		shadow_map_shader->set_mat4("u_model", node.get_world_model_matrix());
-		return shadow_map_shader.get();
+		return *shadow_map_shader;
+	}
+
+	// the textures that cut parts out, on the first units (there are never more than the texture slots of a shader)
+	cut_out_shadow_map_shader->use();
+	for (std::size_t i = 0; i < opacity_maps.size(); ++i)
+	{
+		const std::string index = "[" + std::to_string(i) + "]";
+		opacity_maps[i].texture->bind(static_cast<GLuint>(i));
+		cut_out_shadow_map_shader->set_int("u_opacity_maps" + index, static_cast<GLint>(i));
+		cut_out_shadow_map_shader->set_int("u_opacity_channels" + index, opacity_maps[i].channel);
+	}
+	cut_out_shadow_map_shader->set_int("u_opacity_map_count", static_cast<GLint>(opacity_maps.size()));
+	glActiveTexture(GL_TEXTURE0); // leave the first unit active, as the rest of the renderer expects
+	return *cut_out_shadow_map_shader;
+}
+
+const Shader* Renderer::bind_material(const Material& material, const Node& node, Draw_Stage stage) const
+{
+	// a shadow map holds only depths, so all it needs is the place of the node, and the holes of the material's textures
+	if (stage == Draw_Stage::SHADOW)
+	{
+		const Shader& shadow_shader = bind_shadow_map_shader(material);
+		shadow_shader.set_mat4("u_model", node.get_world_model_matrix());
+		return &shadow_shader;
 	}
 
 	if (!material.get_shader())
@@ -1172,8 +1191,11 @@ void Renderer::update_shadow_maps()
 	for (GLuint layer = 0; layer < layer_count; ++layer)
 	{
 		shadow_map_pass->bind_layer(layer);
-		shadow_map_shader->use();
-		shadow_map_shader->set_mat4("u_shadow_matrix", shadow_maps[layer].projection.get_matrix());
+		for (const auto& shader : { shadow_map_shader, cut_out_shadow_map_shader })
+		{
+			shader->use();
+			shader->set_mat4("u_shadow_matrix", shadow_maps[layer].projection.get_matrix());
+		}
 		shadow_instancing_counts = render_opaque_nodes(casters, Draw_Stage::SHADOW); // the same ones for every light
 	}
 	shadow_caster_count = casters.size();
@@ -1420,9 +1442,9 @@ Renderer::Instancing_Counts Renderer::render_opaque_nodes(const std::vector<std:
 		glVertexAttribDivisor(7, 1);
 
 		// draw all the instances with a single draw call, with the program of the stage (the G-buffer variant has the same
-		// vertex stage, so it reads the same per-instance attributes; the Shadow Map Shader reads their matrices, and needs no
-		// values of the material)
-		const Shader* shader = stage == Draw_Stage::SHADOW ? shadow_map_shader.get()
+		// vertex stage, so it reads the same per-instance attributes; the shadow map shaders read their matrices, and
+		// only the textures of the material that cut parts out)
+		const Shader* shader = stage == Draw_Stage::SHADOW ? &bind_shadow_map_shader(*group.material)
 			: stage == Draw_Stage::GBUFFER                 ? group.material->get_shader()->get_gbuffer_variant()
 														   : group.material->get_shader().get();
 		shader->use();

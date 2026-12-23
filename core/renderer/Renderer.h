@@ -367,8 +367,8 @@ protected:
 	// Protected Types
 	// ---------------
 	// Program that draws the meshes of a material: its shader (forward, lit and blended into the main pass), the G-buffer
-	// variant of its shader (written into the G-buffer, see Shader::get_gbuffer_variant), or the Shadow Map Shader, the same one
-	// for every material (only the depths are drawn, into a shadow map)
+	// variant of its shader (written into the G-buffer, see Shader::get_gbuffer_variant), or one of the two shadow map shaders
+	// (only the depths are drawn, into a shadow map, see bind_shadow_map_shader)
 	enum class Draw_Stage
 	{
 		FORWARD,
@@ -411,6 +411,7 @@ protected:
 	std::shared_ptr<Shader> equirect_to_cubemap_shader;
 	std::shared_ptr<Shader> deferred_lighting_shader;
 	std::shared_ptr<Shader> shadow_map_shader;
+	std::shared_ptr<Shader> cut_out_shadow_map_shader;
 
 	// buffers for the screen quad (for rendering the offscreen texture to the screen)
 	GLuint screen_quad_vao{}, screen_quad_vbo{}, screen_quad_ebo{};
@@ -531,9 +532,14 @@ protected:
 
 	// Uses the program of the material for the stage (its shader, or the G-buffer variant of its shader), and sets the
 	// material parameters and textures, the parameters that the node overrides and the material allows, the node's world
-	// model matrix, and, forward, the environment map (in the shadow stage, only the matrix, on the Shadow Map Shader). Returns
-	// the program, or nullptr if the material has none for the stage
+	// model matrix, and, forward, the environment map (in the shadow stage, only the matrix, on the shader of
+	// bind_shadow_map_shader). Returns the program, or nullptr if the material has none for the stage
 	const Shader* bind_material(const Material& material, const Node& node, Draw_Stage stage = Draw_Stage::FORWARD) const;
+	// Uses the shader that draws a material into a shadow map, and returns it: the Shadow Map Shader, the same one for every
+	// material, or, for a material whose textures cut parts out (see Material::get_opacity_maps), the Cut-Out Shadow Map Shader,
+	// with those textures, so that the light goes through the holes. They are two programs because one that can discard a
+	// fragment keeps the graphics card from testing the depths early, which only the materials with holes should pay for
+	const Shader& bind_shadow_map_shader(const Material& material) const;
 	// Draws the meshes of a node (if any), each one with its material, with the program of the stage
 	void draw_model_meshes(const Node& node, Draw_Stage stage = Draw_Stage::FORWARD) const;
 	// Binds the environment map of a material for a node (the skybox, or the node's dynamic cubemap) to the
