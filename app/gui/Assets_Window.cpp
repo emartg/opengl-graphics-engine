@@ -888,10 +888,15 @@ void Assets_Window::place_dropped_asset()
 	{
 		auto model =
 			std::make_shared<Assimp_Model>(String_Utils::to_clean_display_name(name_of(drop.path)), absolute_path.generic_string());
+		if (model->get_meshes().empty())
+		{ // a model with nothing to draw is not added: it could be neither seen nor picked in the view
+			set_status("The model \"" + name_of(drop.path) + "\" was not placed: " + model->get_load_error(), true);
+			return;
+		}
 		model->set_name(String_Utils::generate_id_prefixed_name(model));
 
-		// the model rests on the point: the bottom centre of its bounding box goes there (a model without geometry is placed by its
-		// origin)
+		// the model rests on the point: the bottom centre of its bounding box goes there (a model whose bounding box is not valid is
+		// placed by its origin)
 		const Bounding_Box box{ model->get_world_bounding_box() };
 		if (box.is_valid())
 			model->set_position(model->get_position() + get_offset_to_rest_on(box, drop.point));
