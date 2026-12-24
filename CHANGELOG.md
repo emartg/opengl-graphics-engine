@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The App no longer says that it placed a model with nothing to draw, which was added to the scene without anything to see: a file that cannot be read, or one without triangles. Nothing is added, and the ASSETS window gives the reason, which `Assimp_Model::get_load_error()` tells to any application. A mesh whose triangles are all broken is left out too.
 - Loading a model file with lines or points no longer crashes the application (`Assimp_Model`). They are left out with a warning, and the triangles of the file are loaded: a file with nothing else gives a model without meshes. Lines or points in the same object as triangles no longer spoil the triangles that come after them, nor enlarge the bounding box of the model.
 - The tooltips of the App wrap their text at 60 characters, or sooner in a narrower window. A long one was a single line, cut at the edge of the window.
 - The **Reset** buttons of the Properties window of the App keep their width in a narrow side bar, where they shrank until their text could not be read: the field next to them gives up some of its own. Where a label, its field, and its button do not fit in a line, as for the shadow bias of a light, the field and the button are below the label.

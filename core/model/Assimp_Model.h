@@ -42,7 +42,7 @@ public:
 	// Constructors
 	// ------------
 	// Constructor that loads a model from a file. Only the triangles of the file are loaded: its lines and points are left out
-	// with a warning (a model of a file with nothing else has no meshes)
+	// with a warning. A model of a file that cannot be read, or without triangles, has no meshes (get_load_error tells why)
 	Assimp_Model(
 		const std::string& name,
 		std::string const& path,
@@ -63,14 +63,21 @@ public:
 	// ---------------------
 	// Reads the vertices and the indices of the triangles of a mesh that was imported with IMPORT_FLAGS, and joins its identical
 	// vertices (it needs no OpenGL context). A triangle with an index of no vertex is left out with a warning. Returns false, and leaves
-	// both empty, if the mesh has no triangles (e.g., a mesh of lines, which can have no normals either)
+	// both empty, if no triangle is left (e.g., for a mesh of lines, which can have no normals either)
 	static bool read_triangles(const aiMesh& mesh, std::vector<Vertex>& vertices, std::vector<GLuint>& indices);
+
+	// Getters
+	// -------
+	// Returns why the model has nothing to draw (its file could not be read, or has no triangles), or an empty text if it has meshes.
+	// It starts in lowercase and has no final period, so that it can end a message
+	const std::string& get_load_error() const { return load_error; }
 
 private:
 	// Private Attributes
 	// ------------------
-	std::string directory; // directory path of the model file for loading textures
-	std::string file_name; // name of the model file (without its directory), used to name its materials
+	std::string directory;  // directory path of the model file for loading textures
+	std::string file_name;  // name of the model file (without its directory), used to name its materials
+	std::string load_error; // why the model has nothing to draw (empty if it has meshes)
 
 	// materials created while loading the model, by the index of their imported material (shared by its meshes)
 	std::map<unsigned int, std::shared_ptr<Material>> imported_materials;
@@ -85,7 +92,7 @@ private:
 	// and repeats this process on its children nodes (if any)
 	void process_node(aiNode* node, const aiScene* scene);
 
-	// Processes a mesh and returns a shared pointer to the resulting Mesh object, or nullptr if the mesh has no triangles
+	// Processes a mesh and returns a shared pointer to the resulting Mesh object, or nullptr if the mesh has no triangles to draw
 	std::shared_ptr<Mesh> process_mesh(aiMesh* mesh, const aiScene* scene);
 
 	// Loads the material textures of a mesh

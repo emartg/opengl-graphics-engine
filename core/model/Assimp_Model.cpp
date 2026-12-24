@@ -136,6 +136,11 @@ bool Assimp_Model::read_triangles(const aiMesh& mesh, std::vector<Vertex>& verti
 	if (const std::size_t triangle_count = indices.size() / 3; triangle_count < mesh.mNumFaces)
 		std::cerr << "[WARNING::ASSIMP_MODEL::read_triangles] Left out " << mesh.mNumFaces - triangle_count << " of the " << mesh.mNumFaces
 				  << " triangles of a mesh, which have an index of no vertex" << std::endl;
+	if (indices.empty())
+	{ // every triangle was left out
+		vertices.clear();
+		return false;
+	}
 
 	// many files are read as one vertex for each corner of each face: the triangles that share a corner share its vertex
 	join_identical_vertices(vertices, indices);
@@ -154,8 +159,10 @@ void Assimp_Model::load_assimp_model(std::string const& path)
 	// check for errors in the importing process
 	if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
 	{
+		const std::string importer_error{ importer.GetErrorString() };
+		load_error = "the file cannot be read" + (importer_error.empty() ? std::string{} : " (" + importer_error + ")");
 		std::cerr << "[ERROR::ASSIMP_MODEL::load_assimp_model] "
-				  << "Assimp failed to load model from:\n\t" << path << "\n\tImporter error: " << importer.GetErrorString() << std::endl;
+				  << "Assimp failed to load model from:\n\t" << path << "\n\tImporter error: " << importer_error << std::endl;
 		return;
 	}
 
@@ -192,8 +199,10 @@ void Assimp_Model::load_assimp_model(std::string const& path)
 	imported_materials.clear(); // the meshes and the material library keep the materials
 
 	if (meshes.empty())
-		std::cerr << "[WARNING::ASSIMP_MODEL::load_assimp_model] The model has nothing to draw, since there are no triangles in:\n\t"
-				  << path << std::endl;
+	{
+		load_error = "the file has no triangles to draw";
+		std::cerr << "[WARNING::ASSIMP_MODEL::load_assimp_model] There are no triangles to draw in:\n\t" << path << std::endl;
+	}
 	else
 		std::cout << "[SUCCESS::ASSIMP_MODEL::load_assimp_model] Model loaded successfully from:\n\t" << path << std::endl;
 }
@@ -219,11 +228,16 @@ std::shared_ptr<Mesh> Assimp_Model::process_mesh(aiMesh* mesh, const aiScene* sc
 	// material of the mesh, created from the textures of its imported material (shared by the meshes that use it)
 	std::shared_ptr<Material> mesh_material;
 
-	// process vertices and indices, and leave out a mesh of lines or points, which the engine does not draw
+	// process vertices and indices, and leave out a mesh of lines or points, which the engine does not draw, and one whose triangles
+	// were all left out
 	if (!read_triangles(*mesh, vertices, indices))
 	{
-		std::cerr << "[WARNING::ASSIMP_MODEL::process_mesh] Skipped " << mesh->mNumFaces << " line(s) or point(s) of \"" << file_name
-				  << "\": only the triangles of a model are drawn" << std::endl;
+		if (mesh->mPrimitiveTypes & aiPrimitiveType_TRIANGLE)
+			std::cerr << "[WARNING::ASSIMP_MODEL::process_mesh] Skipped a mesh of \"" << file_name
+					  << "\": none of its triangles can be drawn" << std::endl;
+		else
+			std::cerr << "[WARNING::ASSIMP_MODEL::process_mesh] Skipped " << mesh->mNumFaces << " line(s) or point(s) of \"" << file_name
+					  << "\": only the triangles of a model are drawn" << std::endl;
 		return nullptr;
 	}
 

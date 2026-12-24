@@ -2,11 +2,13 @@
  * AssimpModelTest.cpp
  * This file contains the unit tests of the Assimp_Model class that do not require an OpenGL context: which faces of a
  * file are read (only its triangles), with files written by the tests that have lines and points, alone or together
- * with triangles, and with the sample models of the engine, and that joining their identical vertices keeps every corner.
+ * with triangles, and with the sample models of the engine, that joining their identical vertices keeps every corner, and
+ * that a model with nothing to draw tells why.
  * A model that has triangles uploads them to the GPU when it is loaded, so here its file is read with the same steps, and
- * only a file without triangles is loaded as a model.
+ * only a file with nothing to draw is loaded as a model.
  */
 
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -115,12 +117,29 @@ namespace
 		// the four corners of the square, joined: no vertex is left of the lines and the points, which would enlarge the bounding box
 		EXPECT_EQ(triangles.vertex_count, 4u);
 	}
+
+	// Fills a mesh with three vertices and the given triangles, as Assimp does (the mesh releases the memory)
+	void fill_mesh(aiMesh& mesh, const std::vector<std::array<unsigned int, 3>>& triangles)
+	{
+		mesh.mPrimitiveTypes = aiPrimitiveType_TRIANGLE;
+		mesh.mNumVertices    = 3;
+		mesh.mVertices       = new aiVector3D[3]{ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+		mesh.mNormals        = new aiVector3D[3]{ { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 } };
+		mesh.mNumFaces       = static_cast<unsigned int>(triangles.size());
+		mesh.mFaces          = new aiFace[triangles.size()];
+		for (std::size_t i{}; i < triangles.size(); ++i)
+		{
+			mesh.mFaces[i].mNumIndices = 3;
+			mesh.mFaces[i].mIndices    = new unsigned int[3]{ triangles[i][0], triangles[i][1], triangles[i][2] };
+		}
+	}
 }
 
 TEST_F(AssimpModelTest, LoadsAModelWithoutMeshesFromAFileOfLines)
 {
 	const Assimp_Model model{ "Lines", write_obj("l 1 2 3 4 5\n").string() };
 	EXPECT_TRUE(model.get_meshes().empty());
+	EXPECT_EQ(model.get_load_error(), "the file has no triangles to draw");
 	EXPECT_FALSE(model.get_local_bounding_box().is_valid());
 }
 
@@ -128,6 +147,21 @@ TEST_F(AssimpModelTest, LoadsAModelWithoutMeshesFromAFileOfPoints)
 {
 	const Assimp_Model model{ "Points", write_obj("p 1 2 3 4 5\n").string() };
 	EXPECT_TRUE(model.get_meshes().empty());
+}
+
+TEST_F(AssimpModelTest, TellsWhyAFileCannotBeRead)
+{
+	// a file that does not exist, and one that is not what its extension says: the reason that Assimp gives is part of the text
+	const Assimp_Model missing_model{ "Missing", (folder / "missing.obj").string() };
+	EXPECT_TRUE(missing_model.get_meshes().empty());
+	EXPECT_TRUE(missing_model.get_load_error().starts_with("the file cannot be read (")) << missing_model.get_load_error();
+	EXPECT_TRUE(missing_model.get_load_error().contains("missing.obj")) << missing_model.get_load_error();
+
+	const fs::path file{ folder / "broken.gltf" };
+	std::ofstream{ file, std::ios::binary } << "{ this is not a model";
+	const Assimp_Model broken_model{ "Broken", file.string() };
+	EXPECT_TRUE(broken_model.get_meshes().empty());
+	EXPECT_TRUE(broken_model.get_load_error().starts_with("the file cannot be read (")) << broken_model.get_load_error();
 }
 
 TEST_F(AssimpModelTest, LoadsAModelWithoutMeshesFromLinesWithNormals)
@@ -203,22 +237,22 @@ TEST(AssimpMeshTest, LeavesOutATriangleWithAnIndexOfNoVertex)
 {
 	// a mesh as a broken file gives it: the second triangle has an index that is one more than the last
 	aiMesh mesh;
-	mesh.mPrimitiveTypes = aiPrimitiveType_TRIANGLE;
-	mesh.mNumVertices    = 3;
-	mesh.mVertices       = new aiVector3D[3]{ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
-	mesh.mNormals        = new aiVector3D[3]{ { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 } };
-	mesh.mNumFaces       = 3;
-	mesh.mFaces          = new aiFace[3];
-	const unsigned int corners[3][3]{ { 0, 1, 2 }, { 0, 1, 3 }, { 2, 1, 0 } };
-	for (unsigned int i{}; i < 3; ++i)
-	{
-		mesh.mFaces[i].mNumIndices = 3;
-		mesh.mFaces[i].mIndices    = new unsigned int[3]{ corners[i][0], corners[i][1], corners[i][2] };
-	}
+	fill_mesh(mesh, { { 0, 1, 2 }, { 0, 1, 3 }, { 2, 1, 0 } });
 
 	std::vector<Vertex> vertices;
 	std::vector<GLuint> indices;
 	EXPECT_TRUE(Assimp_Model::read_triangles(mesh, vertices, indices));
 	EXPECT_EQ(indices, (std::vector<GLuint>{ 0, 1, 2, 2, 1, 0 }));
 	EXPECT_EQ(vertices.size(), 3u);
+}
+
+TEST(AssimpMeshTest, HasNoTrianglesWhenEveryOneHasAnIndexOfNoVertex)
+{
+	aiMesh mesh;
+	fill_mesh(mesh, { { 0, 1, 3 }, { 4, 1, 0 } });
+
+	std::vector<Vertex> vertices;
+	std::vector<GLuint> indices;
+	EXPECT_FALSE(Assimp_Model::read_triangles(mesh, vertices, indices));
+	EXPECT_TRUE(vertices.empty() && indices.empty());
 }
