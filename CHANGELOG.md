@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The texts and the controls of the side bars of the App are no longer cut or lost in the narrowest one: a long text wraps, and a control that does not fit next to its label goes below it. The lists of the **Screen Texture Debug Mode** and of the **Outline Color** disappeared, and could not be used. An entry of the Scene Graph, or a name of the list of the ASSETS window, that is wider than its window is shown whole next to the cursor.
+- The messages of the App can be read on its light background: the green of a success, the amber of a warning, the red of an error, the grey of the notes, and the color of an overridden parameter are darker.
 - The App no longer says that it placed a model with nothing to draw, which was added to the scene without anything to see: a file that cannot be read, or one without triangles. Nothing is added, and the ASSETS window gives the reason, which `Assimp_Model::get_load_error()` tells to any application. A mesh whose triangles are all broken is left out too.
 - Loading a model file with lines or points no longer crashes the application (`Assimp_Model`). They are left out with a warning, and the triangles of the file are loaded: a file with nothing else gives a model without meshes. Lines or points in the same object as triangles no longer spoil the triangles that come after them, nor enlarge the bounding box of the model.
 - The tooltips of the App wrap their text at 60 characters, or sooner in a narrower window. A long one was a single line, cut at the edge of the window.
