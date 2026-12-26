@@ -20,6 +20,7 @@
 #include <variant>
 
 #include "Gui.h"
+#include "Gui_Widgets.h"
 #include "Tooltip.h"
 #include "ImGuiFileDialog.h"
 
@@ -52,6 +53,8 @@ namespace
 {
 	// The narrowest that a drag field gets to leave room for the button next to it
 	constexpr float MIN_DRAG_FIELD_WIDTH{ 50.0f };
+	// The narrowest that the three fields and the button of a color get to stay next to their label
+	constexpr float MIN_COLOR_FIELDS_WIDTH{ 180.0f };
 
 	// Returns the width of a drag field that takes the place of an input field of the given width and its two arrow buttons, so that
 	// the layout of the windows does not change. In a narrow window the field is narrower, so that the button that follows it in the
@@ -184,7 +187,7 @@ void GUI::configure_gui_style()
 	// leaving the rest of the colors unchanged
 	ImVec4* colors                = style.Colors;
 	colors[ImGuiCol_Text]         = ImVec4(0.18f, 0.20f, 0.24f, 1.00f);
-	colors[ImGuiCol_TextDisabled] = ImVec4(0.50f, 0.52f, 0.55f, 1.00f);
+	colors[ImGuiCol_TextDisabled] = ImVec4(0.42f, 0.44f, 0.48f, 1.00f);
 	colors[ImGuiCol_WindowBg]     = ImVec4(0.88f, 0.89f, 0.90f, 0.98f);
 	colors[ImGuiCol_ChildBg]      = ImVec4(0.84f, 0.86f, 0.88f, 1.00f);
 	colors[ImGuiCol_PopupBg]      = ImVec4(0.90f, 0.91f, 0.92f, 0.98f);
@@ -657,20 +660,20 @@ void GUI::draw_properties_window()
 		}
 		else if (!selected)
 		{ // if no node is selected, display a message
-			ImGui::Text("No node selected.\nClick an object to inspect it.");
+			Gui_Widgets::draw_text("No node selected.\nClick an object to inspect it.");
 		}
 		else
 		{ // if an node is selected, display its name and id, and draw its controls
 			// display the name of the selected node in bold font
 			ImGui::PushFont(bold_font);
-			ImGui::TextUnformatted(selected->get_name().c_str()); // unformatted, so names with '%' are displayed verbatim
+			Gui_Widgets::draw_text(selected->get_name());
 			ImGui::PopFont();
 
 			ImGui::Separator();
 
 			// a node that cannot be moved shows its transform, disabled (see draw_model_controls and the light controls)
 			if (!selected->get_is_movable())
-				ImGui::TextDisabled("This node cannot be moved.");
+				Gui_Widgets::draw_note("This node cannot be moved.");
 
 			// depending on the type of the selected node, draw the corresponding controls
 			if (selected->get_type() == Node_Type::LIGHT)
@@ -701,7 +704,7 @@ void GUI::draw_properties_window()
 			}
 			ImGui::EndDisabled();
 			if (undeletable == selected)
-				ImGui::TextDisabled("This node cannot be deleted.");
+				Gui_Widgets::draw_note("This node cannot be deleted.");
 			else if (undeletable)
 				ImGui::TextWrapped("It cannot be deleted: it contains '%s', which cannot be deleted.", undeletable->get_name().c_str());
 		}
@@ -744,15 +747,14 @@ void GUI::draw_debug_window()
 
 		// local helper to draw the outline color palette (used for outline-capable modes: 0 and 1)
 		auto draw_outline_color_palette = []() {
-			ImGui::Text("\tConfiguration");
+			ImGui::Text("Configuration");
+			ImGui::Indent(OPTIONS_INDENT);
 			// access Selection Manager outline params
 			auto& selection_manager = Core::get_instance()->get_selection_manager();
 			auto& outline_params    = selection_manager->get_outline_params(); // copy current outline params
 
 			// check box to draw or not the outline of the selected node (the color and thickness controls follow it)
 			bool is_outline_enabled = outline_params.enabled;
-			ImGui::Text("\t\t");
-			ImGui::SameLine();
 			if (ImGui::Checkbox("Selection Outline", &is_outline_enabled))
 			{ // if the check box is changed, update the outline params in the Selection_Manager
 				Outline_Params updated = outline_params;
@@ -785,10 +787,7 @@ void GUI::draw_debug_window()
 				}
 			}
 
-			ImGui::Text("\t\t"); // add some vertical spacing for better visual separation
-			ImGui::SameLine();
-			ImGui::Text("Outline Color");
-			ImGui::SameLine(); // keep the combo box on the same line as the label
+			Gui_Widgets::draw_label("Outline Color", MIN_COMBO_WIDTH);
 			// make the combo box take the full width of the window
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 			if (ImGui::BeginCombo(
@@ -815,10 +814,7 @@ void GUI::draw_debug_window()
 
 			// input field for the outline thickness in pixels (a radius, at least 1)
 			int outline_thickness = static_cast<int>(outline_params.thickness);
-			ImGui::Text("\t\t");
-			ImGui::SameLine();
-			ImGui::Text("Outline Thickness");
-			ImGui::SameLine();
+			Gui_Widgets::draw_label("Outline Thickness", 100.0f);
 			ImGui::SetNextItemWidth(100.0f); // set a fixed width for the input field
 			if (ImGui::DragInt("##OutlineThickness", &outline_thickness, 0.05f, 1, 10, "%d", ImGuiSliderFlags_AlwaysClamp))
 			{ // if the input field is changed, update the outline params in the Selection_Manager
@@ -827,6 +823,7 @@ void GUI::draw_debug_window()
 				selection_manager->set_outline_params(updated);
 			}
 			ImGui::EndDisabled();
+			ImGui::Unindent(OPTIONS_INDENT);
 		};
 
 		// scene settings section title
@@ -838,23 +835,29 @@ void GUI::draw_debug_window()
 
 		ImGui::Dummy(ImVec2(0.0f, 10.0f)); // add spacing before button section
 
-		// calculate button width based on available space and spacing between buttons (3 buttons total)
-		float button_width = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3.0f;
+		// calculate button width based on available space and spacing between buttons (3 buttons total); in a window that is too narrow
+		// for the longest text, each button takes a line
+		const float  available_width  = ImGui::GetContentRegionAvail().x;
+		const float  third_width      = (available_width - 2 * ImGui::GetStyle().ItemSpacing.x) / 3.0f;
+		const bool   are_side_by_side = ImGui::CalcTextSize("Reset GUI").x + 2 * ImGui::GetStyle().FramePadding.x <= third_width;
+		const ImVec2 button_size{ are_side_by_side ? third_width : available_width, are_side_by_side ? BUTTON_HEIGHT * 2 : BUTTON_HEIGHT };
 
 		// button to reset the camera position and orientation
-		if (ImGui::Button("Reset\nCamera", ImVec2{ button_width, BUTTON_HEIGHT * 2 }))
+		if (ImGui::Button(are_side_by_side ? "Reset\nCamera" : "Reset Camera", button_size))
 		{ // if the button is pressed, set the camera to its default position and orientation
 			scene_manager->reset_camera();
 		}
-		ImGui::SameLine(); // keep the buttons on the same line
+		if (are_side_by_side)
+			ImGui::SameLine(); // keep the buttons on the same line
 		// button to clear the skybox
-		if (ImGui::Button("Clear\nSkybox", ImVec2{ button_width, BUTTON_HEIGHT * 2 }))
+		if (ImGui::Button(are_side_by_side ? "Clear\nSkybox" : "Clear Skybox", button_size))
 		{ // if the button is pressed, clear the skybox, i.e. remove the current skybox texture
 			scene_manager->clear_skybox();
 		}
-		ImGui::SameLine(); // keep the buttons on the same line
+		if (are_side_by_side)
+			ImGui::SameLine(); // keep the buttons on the same line
 		// button to reset GUI layout
-		if (ImGui::Button("Reset GUI\nLayout", ImVec2{ button_width, BUTTON_HEIGHT * 2 }))
+		if (ImGui::Button(are_side_by_side ? "Reset GUI\nLayout" : "Reset GUI Layout", button_size))
 		{ // if the button is pressed, reset all GUI windows to default layout
 			reset_gui_layout();
 		}
@@ -952,17 +955,17 @@ void GUI::draw_debug_window()
 				ImGui::TextWrapped(" Showing per-object encoded ids as colors");
 				break;
 			case 3: // Solid Color mode
-				ImGui::Text(" Solid Color: (%.3f, %.3f, %.3f)", params.solid_color.r, params.solid_color.g, params.solid_color.b);
+				ImGui::TextWrapped(" Solid Color: (%.3f, %.3f, %.3f)", params.solid_color.r, params.solid_color.g, params.solid_color.b);
 				break;
 			case 4: // Grid Overlay mode
-				ImGui::Text(" Grid Line Count: %d", params.grid_line_count);
-				ImGui::Text(" Grid Line Thickness: %.2f", params.grid_line_thickness);
-				ImGui::Text(
+				ImGui::TextWrapped(" Grid Line Count: %d", params.grid_line_count);
+				ImGui::TextWrapped(" Grid Line Thickness: %.2f", params.grid_line_thickness);
+				ImGui::TextWrapped(
 					" Grid Background Color: (%.3f, %.3f, %.3f)",
 					params.grid_bg_color.r,
 					params.grid_bg_color.g,
 					params.grid_bg_color.b);
-				ImGui::Text(
+				ImGui::TextWrapped(
 					" Grid Line Color: (%.3f, %.3f, %.3f)",
 					params.grid_line_color.r,
 					params.grid_line_color.g,
@@ -1084,8 +1087,7 @@ void GUI::draw_debug_window()
 		const auto describe_map_size = [](GLuint size) {
 			return std::to_string(size) + " x " + std::to_string(size);
 		};
-		ImGui::Text("Shadow Map Size");
-		ImGui::SameLine(); // keep the combo box on the same line as the label
+		Gui_Widgets::draw_label("Shadow Map Size", MIN_COMBO_WIDTH);
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		if (ImGui::BeginCombo("##ShadowMapSize", describe_map_size(renderer->get_shadow_map_size()).c_str()))
 		{
@@ -1105,8 +1107,7 @@ void GUI::draw_debug_window()
 				"four times the memory for twice the size");
 
 		// the light that alone lights the frame, in both paths (to follow the lighting light by light), or every light
-		ImGui::Text("Light Isolation");
-		ImGui::SameLine(); // keep the combo box on the same line as the label
+		Gui_Widgets::draw_label("Light Isolation", MIN_COMBO_WIDTH);
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		if (ImGui::BeginCombo("##LightIsolation", has_isolated_light ? (*isolated_light)->get_name().c_str() : "All Lights"))
 		{
@@ -1131,8 +1132,12 @@ void GUI::draw_debug_window()
 		if (ImGui::Button("Log Frame Breakdown", ImVec2{ ImGui::GetContentRegionAvail().x, BUTTON_HEIGHT }))
 			renderer->request_frame_breakdown();
 
-		ImGui::Text("Screen Texture Debug Mode");
-		ImGui::SameLine(); // keep the combo box on the same line as the label
+		// next to its label only with room for the longest name, so that it keeps its place when the mode changes
+		float longest_mode_width{ 0.0f };
+		for (const std::string& mode : debug_modes) longest_mode_width = std::max(longest_mode_width, ImGui::CalcTextSize(mode.c_str()).x);
+		Gui_Widgets::draw_label(
+			"Screen Texture Debug Mode",
+			longest_mode_width + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetFrameHeight());
 		// make the combo box take the full width of the window
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		// draw a combo box to select the screen texture debug mode (with the current mode as preview)
@@ -1170,23 +1175,20 @@ void GUI::draw_debug_window()
 				break; // no additional controls needed
 			case 3:    // Solid Color mode
 			{          // draw a color picker to select the solid color
-				ImGui::Text(" Configuration");
-				ImGui::Text("  "); // add some vertical spacing for better visual separation
-				ImGui::SameLine();
-				ImGui::Text("Solid Color");
-				ImGui::SameLine(); // keep the color picker on the same line as the label
+				ImGui::Text("Configuration");
+				ImGui::Indent(OPTIONS_INDENT);
+				Gui_Widgets::draw_label("Solid Color", MIN_COLOR_FIELDS_WIDTH);
 				// use the custom drawColorControl helper to draw the color picker
 				if (draw_color_control("##SolidColor", params.solid_color, false))
 					params_changed = true; // mark the params as changed
+				ImGui::Unindent(OPTIONS_INDENT);
 			}
 			break;
 			case 4: // Grid Overlay mode
 			{       // draw controls for each parameter
-				ImGui::Text(" Configuration");
-				ImGui::Text("  "); // add some vertical spacing for better visual separation
-				ImGui::SameLine();
-				ImGui::Text("Grid Line Count      ");
-				ImGui::SameLine();               // keep the input field on the same line as the label
+				ImGui::Text("Configuration");
+				ImGui::Indent(OPTIONS_INDENT);
+				Gui_Widgets::draw_label("Grid Line Count      ", 100.0f);
 				ImGui::SetNextItemWidth(100.0f); // set a fixed width for the input field
 				if (ImGui::DragInt(
 						"##GridLineCount",
@@ -1207,10 +1209,7 @@ void GUI::draw_debug_window()
 					params.grid_line_count = params.grid_line_count;
 					params_changed         = true; // mark the params as changed
 				}
-				ImGui::Text("  "); // add some vertical spacing for better visual separation
-				ImGui::SameLine();
-				ImGui::Text("Grid Line Thickness  ");
-				ImGui::SameLine();               // keep the input field on the same line as the label
+				Gui_Widgets::draw_label("Grid Line Thickness  ", 100.0f);
 				ImGui::SetNextItemWidth(100.0f); // set a fixed width for the input field
 				if (ImGui::DragFloat(
 						"##GridLineThickness",
@@ -1226,10 +1225,7 @@ void GUI::draw_debug_window()
 					params_changed             = true; // mark the params as changed
 				}
 
-				ImGui::Text("  "); // add some vertical spacing for better visual separation
-				ImGui::SameLine();
-				ImGui::Text("Grid Background Color");
-				ImGui::SameLine(); // keep the color picker on the same line as the label
+				Gui_Widgets::draw_label("Grid Background Color", ImGui::GetFrameHeight());
 				// for the background color and the line color,
 				// disable the alpha channel and the inputs (only show an RGB color picker)
 				if (ImGui::ColorEdit3(
@@ -1237,22 +1233,19 @@ void GUI::draw_debug_window()
 						(float*)&params.grid_bg_color,
 						ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoAlpha))
 					params_changed = true; // mark the params as changed
-				ImGui::Text("  ");         // add some vertical spacing for better visual separation
-				ImGui::SameLine();
-				ImGui::Text("Grid Line Color      ");
-				ImGui::SameLine(); // keep the color picker on the same line as the label
+				Gui_Widgets::draw_label("Grid Line Color      ", ImGui::GetFrameHeight());
 				if (ImGui::ColorEdit3(
 						"##GridLineColor",
 						(float*)&params.grid_line_color,
 						ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoAlpha))
 					params_changed = true; // mark the params as changed
+				ImGui::Unindent(OPTIONS_INDENT);
 			}
 			break;
 			case static_cast<int>(Screen_Debug_Mode::SHADOW_MAP): // Shadow Map view
 			{                                                     // draw a combo box to choose the light whose map is shown
 				const Renderer::Shadow_Map* shown_map = renderer->get_shown_shadow_map();
-				ImGui::Text(" Light");
-				ImGui::SameLine(); // keep the combo box on the same line as the label
+				Gui_Widgets::draw_label("Light", MIN_COMBO_WIDTH);
 				ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 				if (ImGui::BeginCombo("##ShadowMapLight", shown_map ? shown_map->light_name.c_str() : "None"))
 				{
@@ -1295,25 +1288,45 @@ void GUI::draw_debug_window()
 		if (ImGui::Button("Reload All Shaders", ImVec2{ ImGui::GetContentRegionAvail().x, BUTTON_HEIGHT }))
 			shader_library->reload_all();
 
-		// list the shaders of the library, with a button to reload each of them and the result of its last compilation
+		// list the shaders of the library, with a button to reload each of them and the result of its last compilation. In a window
+		// that is too narrow for the longest name next to its button, each name is above it
+		const auto draw_shader_name = [](const Shader& shader) {
+			if (shader.get_last_compile_succeeded())
+				Gui_Widgets::draw_text(shader.get_name());
+			else
+				Gui_Widgets::draw_text(shader.get_name() + " (errors, see the console)", Gui_Widgets::ERROR_COLOR);
+		};
+		float longest_name_width{ 0.0f };
+		for (const auto& shader : shader_library->get_shaders())
+			longest_name_width = std::max(longest_name_width, ImGui::CalcTextSize(shader->get_name().c_str()).x);
+		const float reload_button_width{ ImGui::CalcTextSize("Reload").x + 2.0f * ImGui::GetStyle().FramePadding.x };
+		const bool  are_names_beside{ reload_button_width + ImGui::GetStyle().ItemSpacing.x + longest_name_width <=
+									  ImGui::GetContentRegionAvail().x };
 		for (const auto& shader : shader_library->get_shaders())
 		{
 			ImGui::PushID(shader->get_name().c_str()); // the buttons have the same label, so they need unique ids
+			if (!are_names_beside)
+			{
+				draw_shader_name(*shader);
+				ImGui::Indent(OPTIONS_INDENT);
+			}
 			if (ImGui::SmallButton("Reload"))
 				shader_library->reload(shader->get_name());
-			ImGui::SameLine();
-			if (shader->get_last_compile_succeeded())
-				ImGui::TextUnformatted(shader->get_name().c_str());
+			if (are_names_beside)
+			{
+				ImGui::SameLine();
+				draw_shader_name(*shader);
+			}
 			else
-				ImGui::TextColored(ImVec4{ 1.0f, 0.4f, 0.4f, 1.0f }, "%s (errors, see the console)", shader->get_name().c_str());
+				ImGui::Unindent(OPTIONS_INDENT);
 			// a shader with a G-buffer stage has a second program, compiled and reloaded with it, whose result is shown below
 			if (const Shader* gbuffer_variant = shader->get_gbuffer_variant())
 			{
 				ImGui::Indent();
 				if (gbuffer_variant->get_last_compile_succeeded())
-					ImGui::TextDisabled("G-buffer stage");
+					Gui_Widgets::draw_note("G-buffer stage");
 				else
-					ImGui::TextColored(ImVec4{ 1.0f, 0.4f, 0.4f, 1.0f }, "G-buffer stage (errors, see the console)");
+					Gui_Widgets::draw_text("G-buffer stage (errors, see the console)", Gui_Widgets::ERROR_COLOR);
 				ImGui::Unindent();
 			}
 			ImGui::PopID();
@@ -1584,10 +1597,8 @@ void GUI::draw_material_editor_window()
 	// result of the last action
 	if (!material_editor_status.empty())
 	{
-		const ImVec4 color = material_editor_status_is_error ? ImVec4{ 1.0f, 0.4f, 0.4f, 1.0f } : ImVec4{ 0.6f, 0.9f, 0.6f, 1.0f };
-		ImGui::PushStyleColor(ImGuiCol_Text, color);
-		ImGui::TextWrapped("%s", material_editor_status.c_str());
-		ImGui::PopStyleColor();
+		const ImVec4& color = material_editor_status_is_error ? Gui_Widgets::ERROR_COLOR : Gui_Widgets::SUCCESS_COLOR;
+		Gui_Widgets::draw_text(material_editor_status, color);
 	}
 
 	ImGui::End();
@@ -1650,9 +1661,14 @@ void GUI::draw_tree_node_recursive(const std::shared_ptr<Node>& node)
 	const bool is_selectable = node->get_is_selectable();
 	if (!is_selectable)
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	const bool is_label_cut =
+		ImGui::GetTreeNodeToLabelSpacing() + ImGui::CalcTextSize(node_label.c_str()).x > ImGui::GetContentRegionAvail().x;
 	bool node_open = ImGui::TreeNodeEx(node_label.c_str(), flags);
 	if (!is_selectable)
 		ImGui::PopStyleColor();
+	// the whole label, when the window is too narrow for it (unless something is being dragged, which has its own text)
+	if (is_label_cut && ImGui::GetDragDropPayload() == nullptr)
+		Tooltip::show_for_item(node_label);
 
 	// DRAG SOURCE: only the nodes that can be moved are a drag source
 	if (node->get_is_movable() && ImGui::BeginDragDropSource())
@@ -1983,8 +1999,7 @@ void GUI::draw_directional_light_controls(Directional_Light* directional_light)
 			"removes stripes on the lit surfaces, and a smaller one brings a shadow closer to its object");
 
 		int shadow_filter_radius = directional_light->get_shadow_filter_radius();
-		ImGui::Text("Shadow Filter Radius");
-		ImGui::SameLine(); // keep the input field on the same line as the label
+		Gui_Widgets::draw_label("Shadow Filter Radius", MIN_DRAG_FIELD_WIDTH);
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		if (ImGui::DragInt(
 				"##ShadowFilterRadius",
@@ -2101,7 +2116,7 @@ void GUI::draw_spotlight_controls(Spotlight* spotlight)
 	float inner_cutoff = glm::degrees(glm::acos(spotlight->get_inner_cutoff()));
 	float outer_cutoff = glm::degrees(glm::acos(spotlight->get_outer_cutoff()));
 	// create controls for the inner and outer cut-off angles of the spotlight
-	ImGui::Text("Cut-Off Angles (in degrees):");
+	Gui_Widgets::draw_text("Cut-Off Angles (in degrees):");
 	if (draw_float_control(
 			"Inner",
 			inner_cutoff,
@@ -2213,9 +2228,7 @@ void GUI::draw_shadow_caster_control(Node& model)
 	Tooltip::show_for_item("It casts shadows, with everything inside it, while the Shadows check box of the Debug window is on");
 	if (blocking_node)
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::TextWrapped("It is inside '%s', which casts no shadows.", blocking_node->get_name().c_str());
-		ImGui::PopStyleColor();
+		Gui_Widgets::draw_note("It is inside '" + blocking_node->get_name() + "', which casts no shadows.");
 	}
 }
 
@@ -2230,9 +2243,7 @@ void GUI::draw_material_section(Node& model)
 	{ // nothing of the node itself is drawn with a material
 		const bool is_group = !model.get_children().empty() || model.get_type() == Node_Type::COMPOSITE_MODEL ||
 			model.get_type() == Node_Type::COMPOSITE_ASSIMP_MODEL || model.get_type() == Node_Type::COMPOSITE_SHAPE_MODEL;
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::TextWrapped("%s", is_group ? "A material is given to a model, not to a group." : "This model has no meshes.");
-		ImGui::PopStyleColor();
+		Gui_Widgets::draw_note(is_group ? "A material is given to a model, not to a group." : "This model has no meshes.");
 		return;
 	}
 
@@ -2322,7 +2333,7 @@ void GUI::draw_material_section(Node& model)
 		ImGui::EndDisabled();
 	}
 	else
-		ImGui::TextDisabled("A change applies to all of them.");
+		Gui_Widgets::draw_note("A change applies to all of them.");
 
 	draw_object_parameter_controls(model);
 }
@@ -2345,11 +2356,11 @@ void GUI::draw_material_header(const Material& material, const std::string& deta
 	ImGui::BeginGroup();
 	const bool is_unsaved = unsaved_materials.contains(&material);
 	ImGui::PushFont(bold_font);
-	ImGui::TextUnformatted((material.get_name() + (is_unsaved ? " *" : "")).c_str());
+	Gui_Widgets::draw_text(material.get_name() + (is_unsaved ? " *" : ""));
 	ImGui::PopFont();
 	if (is_unsaved)
 		Tooltip::show_for_item("The material has unsaved changes");
-	ImGui::TextDisabled("%s", detail.c_str());
+	Gui_Widgets::draw_note(detail);
 	ImGui::EndGroup();
 }
 
@@ -2372,7 +2383,7 @@ void GUI::draw_object_parameter_controls(Node& model)
 	const Material_Parameters           overrides  = model.get_material_overrides();
 	const std::vector<Object_Parameter> parameters = Object_Parameters::get_parameters(materials, overrides);
 	if (parameters.empty())
-		ImGui::TextDisabled("The shaders have no material parameters.");
+		Gui_Widgets::draw_note("The shaders have no material parameters.");
 
 	// each control shows the value that the model is drawn with, and changes the model's own (its override), never the
 	// material's. A parameter that a material blocks is disabled, with the reason
@@ -2380,16 +2391,15 @@ void GUI::draw_object_parameter_controls(Node& model)
 	{
 		ImGui::PushID(parameter.name.c_str());
 		ImGui::BeginDisabled(!parameter.disabled_reason.empty());
-		// the label of a parameter that the model overrides has the accent color, with a button that removes the override
-		// (the value of the material is written below the control)
+		// the label of a parameter that the model overrides is highlighted, with a button that removes the override at the right of
+		// the line, or below a label that leaves it no room (the value of the material is written below the control)
 		const std::string label = String_Utils::to_sentence_case(parameter.name);
 		if (parameter.is_overridden)
 		{
-			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
-			ImGui::TextUnformatted(label.c_str());
-			ImGui::PopStyleColor();
+			Gui_Widgets::draw_text(label, Gui_Widgets::HIGHLIGHT_COLOR);
 			Tooltip::show_for_item("The model has its own value: the material gives another");
-			ImGui::SameLine(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH + ImGui::GetCursorPosX());
+			Gui_Widgets::same_line_if_fits(BUTTON_WIDTH);
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - BUTTON_WIDTH);
 			if (ImGui::Button("Reset", ImVec2{ BUTTON_WIDTH, 0.0f }))
 			{
 				model.remove_material_override(parameter.name);
@@ -2399,7 +2409,7 @@ void GUI::draw_object_parameter_controls(Node& model)
 			Tooltip::show_for_item("The model is drawn with the value of its material again");
 		}
 		else
-			ImGui::TextUnformatted(label.c_str());
+			Gui_Widgets::draw_text(label);
 		Material_Value value = parameter.value;
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 		if (draw_parameter_value_control(parameter.name, value))
@@ -2410,13 +2420,9 @@ void GUI::draw_object_parameter_controls(Node& model)
 		}
 		ImGui::EndDisabled();
 		if (parameter.is_overridden)
-			ImGui::TextDisabled("Material: %s", Object_Parameters::describe_value(parameter.name, parameter.material_value).c_str());
+			Gui_Widgets::draw_note("Material: " + Object_Parameters::describe_value(parameter.name, parameter.material_value));
 		if (!parameter.disabled_reason.empty())
-		{
-			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-			ImGui::TextWrapped("%s", parameter.disabled_reason.c_str());
-			ImGui::PopStyleColor();
-		}
+			Gui_Widgets::draw_note(parameter.disabled_reason);
 		ImGui::PopID();
 	}
 
@@ -2424,12 +2430,11 @@ void GUI::draw_object_parameter_controls(Node& model)
 	if (!parameters.empty())
 	{
 		const std::size_t overridden_count = Object_Parameters::count_overridden(parameters);
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 		if (overridden_count > 0)
-			ImGui::TextWrapped("The model overrides %zu of %zu parameters.", overridden_count, parameters.size());
+			Gui_Widgets::draw_note(
+				"The model overrides " + std::to_string(overridden_count) + " of " + std::to_string(parameters.size()) + " parameters.");
 		else
-			ImGui::TextWrapped("No overrides: the model is drawn with the values of its materials.");
-		ImGui::PopStyleColor();
+			Gui_Widgets::draw_note("No overrides: the model is drawn with the values of its materials.");
 	}
 
 	// button that removes every override of the model, so that its materials give all the values again
@@ -2529,7 +2534,8 @@ void GUI::draw_create_material_popup()
 			}
 			ImGui::EndCombo();
 		}
-		ImGui::TextDisabled(
+		ImGui::TextColored(
+			Gui_Widgets::NOTE_COLOR,
 			"The parameters of the shader start at their defaults. Instancing and the\n"
 			"environment map are those of the first material of the shader.");
 
@@ -2614,7 +2620,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 	Material_Parameters all_parameters = material.get_parameters();
 	all_parameters.insert(shader_parameters.begin(), shader_parameters.end()); // keeps the values of the material
 	if (all_parameters.empty())
-		ImGui::TextDisabled("The shader has no material parameters.");
+		Gui_Widgets::draw_note("The shader has no material parameters.");
 
 	// the check box of a parameter: when it is unchecked, the material blocks the overrides of the parameter by objects
 	const auto draw_override_check_box = [this, &material](const std::string& parameter_name) {
@@ -2639,7 +2645,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 		// the button
 		if (!is_set)
 		{
-			ImGui::TextDisabled("%s (not set: default)", String_Utils::to_sentence_case(parameter_name).c_str());
+			Gui_Widgets::draw_note(String_Utils::to_sentence_case(parameter_name) + " (not set: default)");
 			ImGui::SameLine(ImGui::GetContentRegionAvail().x - BUTTON_WIDTH + ImGui::GetCursorPosX());
 			if (ImGui::Button("Set", ImVec2{ BUTTON_WIDTH, 0.0f }))
 			{
@@ -2678,7 +2684,7 @@ void GUI::draw_material_parameter_controls(Material& material)
 		if (all_parameters.contains(parameter_name))
 			continue;
 		ImGui::PushID(parameter_name.c_str());
-		ImGui::TextDisabled("%s (not used by the shader)", String_Utils::to_sentence_case(parameter_name).c_str());
+		Gui_Widgets::draw_note(String_Utils::to_sentence_case(parameter_name) + " (not used by the shader)");
 		draw_override_check_box(parameter_name);
 		ImGui::PopID();
 	}
@@ -2698,7 +2704,7 @@ void GUI::draw_material_texture_controls(Material& material)
 
 	const auto& slots = material.get_shader() ? material.get_shader()->get_texture_slots() : std::vector<std::string>{};
 	if (slots.empty())
-		ImGui::TextDisabled("The shader has no texture slots.");
+		Gui_Widgets::draw_note("The shader has no texture slots.");
 
 	for (const auto& slot : slots)
 	{
@@ -2839,10 +2845,15 @@ bool GUI::draw_vec3_control(
 	// each component is a drag field: a drag changes the value by the speed for each pixel that the mouse moves (Shift faster, Alt
 	// slower), and a double click or Ctrl+click types a value, which is kept within the limits
 	constexpr std::array<const char*, 3> COMPONENT_NAMES{ "X", "Y", "Z" };
+	// the names of the components are indented, unless the fields would have to give up some of their width
+	const ImGuiStyle& style{ ImGui::GetStyle() };
+	const float line_width{ ImGui::CalcTextSize("  X  ").x + input_field_width + 2.0f * (ImGui::GetFrameHeight() + style.ItemSpacing.x) +
+							2.0f * style.ItemSpacing.x + reset_button_width };
+	const char* const name_format{ line_width <= ImGui::GetContentRegionAvail().x ? "  %s  " : "%s" };
 	for (int component{ 0 }; component < 3; ++component)
 	{
 		ImGui::PushID(component); // a unique id scope for each component
-		ImGui::Text("  %s  ", COMPONENT_NAMES[component]);
+		ImGui::Text(name_format, COMPONENT_NAMES[component]);
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(drag_field_width(input_field_width, reset_button_width));
 		if (ImGui::DragFloat(
@@ -2912,14 +2923,9 @@ bool GUI::draw_float_control(
 
 	ImGui::PushID(label.c_str()); // create a unique id for the label to avoid conflicts with other controls
 
-	ImGui::Text("%s", label.c_str()); // display the label for the control
-
 	// a drag field (as in draw_vec3_control): a drag changes the value by the speed for each pixel, and a double click or Ctrl+click
 	// types a value, which is kept within the limits. In a window too narrow for the three, the field and the button are below the label
-	const float spacing{ ImGui::GetStyle().ItemSpacing.x };
-	const float width_after_label{ ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(label.c_str()).x - spacing };
-	if (width_after_label >= MIN_DRAG_FIELD_WIDTH + spacing + reset_button_width)
-		ImGui::SameLine();
+	Gui_Widgets::draw_label(label, MIN_DRAG_FIELD_WIDTH + ImGui::GetStyle().ItemSpacing.x + reset_button_width);
 	ImGui::SetNextItemWidth(drag_field_width(input_field_width, reset_button_width));
 	if (ImGui::DragFloat("##val", &value, speed, min_input_field_value, max_input_field_value, "%.2f", ImGuiSliderFlags_AlwaysClamp))
 		value_changed = true;

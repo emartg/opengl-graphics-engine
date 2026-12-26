@@ -6,6 +6,7 @@
  */
 
 #include "Assets_Window.h"
+#include "Gui_Widgets.h"
 #include "Tooltip.h"
 #include "ImGuiFileDialog.h"
 
@@ -51,11 +52,6 @@ namespace
 		const glm::vec3 centre{ box.get_center() };
 		return point - glm::vec3{ centre.x, box.get_min().y, centre.z };
 	}
-
-	// colors of the messages
-	const ImVec4 ERROR_COLOR{ 1.0f, 0.4f, 0.4f, 1.0f };
-	const ImVec4 SUCCESS_COLOR{ 0.6f, 0.9f, 0.6f, 1.0f };
-	const ImVec4 WARNING_COLOR{ 1.0f, 0.8f, 0.4f, 1.0f };
 
 	// type of the payload of the items of the window that are dragged
 	constexpr const char* ITEMS_PAYLOAD{ "ASSET_ITEMS" };
@@ -220,9 +216,9 @@ void Assets_Window::draw_selection_properties(ImFont* bold_font)
 		ImGui::Text("%zu items selected", paths.size());
 		ImGui::PopFont();
 		ImGui::Separator();
-		for (std::size_t i = 0; i < paths.size() && i < MAX_LISTED_ITEMS * 2; ++i) ImGui::BulletText("%s", paths[i].c_str());
+		for (std::size_t i = 0; i < paths.size() && i < MAX_LISTED_ITEMS * 2; ++i) Gui_Widgets::draw_bullet_text(paths[i]);
 		if (paths.size() > MAX_LISTED_ITEMS * 2)
-			ImGui::TextDisabled("... and %zu more", paths.size() - MAX_LISTED_ITEMS * 2);
+			Gui_Widgets::draw_note("... and " + std::to_string(paths.size() - MAX_LISTED_ITEMS * 2) + " more");
 	}
 	else
 	{ // one item: its attributes
@@ -231,7 +227,7 @@ void Assets_Window::draw_selection_properties(ImFont* bold_font)
 			fill_properties(path);
 
 		ImGui::PushFont(bold_font);
-		ImGui::TextUnformatted(name_of(path).c_str());
+		Gui_Widgets::draw_text(name_of(path));
 		ImGui::PopFont();
 		ImGui::Separator();
 
@@ -245,7 +241,7 @@ void Assets_Window::draw_selection_properties(ImFont* bold_font)
 			}
 			else
 			{
-				ImGui::TextDisabled("%s", attribute.c_str());
+				Gui_Widgets::draw_note(attribute);
 				ImGui::SameLine();
 				ImGui::TextWrapped("%s", value.c_str());
 			}
@@ -253,7 +249,7 @@ void Assets_Window::draw_selection_properties(ImFont* bold_font)
 	}
 
 	ImGui::Separator();
-	ImGui::TextDisabled("Assets are read only here.");
+	Gui_Widgets::draw_note("Assets are read only here.");
 }
 
 void Assets_Window::refresh()
@@ -381,7 +377,8 @@ void Assets_Window::draw_view_controls()
 	ImGui::SameLine();
 	if (ImGui::RadioButton("List", view == View::LIST))
 		view = View::LIST;
-	ImGui::SameLine();
+	// the slider goes below the buttons when there is no room for its text
+	Gui_Widgets::same_line_if_fits(ImGui::CalcTextSize("Icons: 000").x + ImGui::GetStyle().FramePadding.x * 2.0f);
 	ImGui::BeginDisabled(view != View::GRID);
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::SliderFloat("##IconSize", &icon_size, MIN_ICON_SIZE, MAX_ICON_SIZE, "Icons: %.0f", ImGuiSliderFlags_AlwaysClamp);
@@ -391,28 +388,18 @@ void Assets_Window::draw_view_controls()
 void Assets_Window::draw_assets_directory() const
 {
 	const std::string directory = fs::path{ registry.get_root() }.lexically_normal().make_preferred().string();
-	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-	ImGui::TextWrapped("Folder: %s", directory.c_str());
-	ImGui::PopStyleColor();
+	Gui_Widgets::draw_note("Folder: " + directory);
 	Tooltip::show_for_item("What is created, imported, moved, or deleted here changes the files of this folder");
 }
 
 void Assets_Window::draw_status() const
 {
 	if (!status.empty())
-	{
-		ImGui::PushStyleColor(ImGuiCol_Text, status_is_error ? ERROR_COLOR : SUCCESS_COLOR);
-		ImGui::TextWrapped("%s", status.c_str());
-		ImGui::PopStyleColor();
-	}
+		Gui_Widgets::draw_text(status, status_is_error ? Gui_Widgets::ERROR_COLOR : Gui_Widgets::SUCCESS_COLOR);
 	for (std::size_t i = 0; i < warnings.size() && i < MAX_LISTED_ITEMS; ++i)
-	{
-		ImGui::PushStyleColor(ImGuiCol_Text, WARNING_COLOR);
-		ImGui::TextWrapped("%s", warnings[i].c_str());
-		ImGui::PopStyleColor();
-	}
+		Gui_Widgets::draw_text(warnings[i], Gui_Widgets::WARNING_COLOR);
 	if (warnings.size() > MAX_LISTED_ITEMS)
-		ImGui::TextDisabled("... and %zu more warnings", warnings.size() - MAX_LISTED_ITEMS);
+		Gui_Widgets::draw_note("... and " + std::to_string(warnings.size() - MAX_LISTED_ITEMS) + " more warnings");
 }
 
 void Assets_Window::draw_items()
@@ -429,7 +416,7 @@ void Assets_Window::draw_items()
 		draw_list_view(rows, ordered_paths);
 
 	if (rows.empty())
-		ImGui::TextDisabled(search_buffer[0] != '\0' ? "No asset matches the search." : "This folder is empty.");
+		Gui_Widgets::draw_note(search_buffer[0] != '\0' ? "No asset matches the search." : "This folder is empty.");
 
 	// clicking the empty space unselects everything
 	if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered())
@@ -507,24 +494,27 @@ void Assets_Window::draw_list_view(const std::vector<Row>& rows, const std::vect
 		ImGui::PushID(row.path.c_str());
 		ImDrawList*  draw_list = ImGui::GetWindowDrawList();
 		const ImVec2 position{ ImGui::GetCursorScreenPos() };
+		const float  icon_side{ ImGui::GetTextLineHeight() };
+		const float  name_x{ position.x + icon_side + ImGui::GetStyle().ItemInnerSpacing.x };
+		const bool   is_name_cut{ name_x + ImGui::CalcTextSize(row.name.c_str()).x > position.x + ImGui::GetContentRegionAvail().x };
 		const bool   is_clicked = ImGui::Selectable(
 			"##Item",
 			selection.is_selected(row.path),
 			ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap);
 
+		// the whole name, when the column is too narrow for it (unless something is being dragged, which has its own text)
+		if (is_name_cut && ImGui::GetDragDropPayload() == nullptr)
+			Tooltip::show_for_item(row.name);
+
 		// a small icon before the name, drawn over the item, which stays the last one for what handle_item does
-		const float icon_side{ ImGui::GetTextLineHeight() };
 		icon_images.draw(draw_list, row.icon, position, icon_side);
-		draw_list->AddText(
-			ImVec2{ position.x + icon_side + ImGui::GetStyle().ItemInnerSpacing.x, position.y },
-			ImGui::GetColorU32(ImGuiCol_Text),
-			row.name.c_str());
+		draw_list->AddText(ImVec2{ name_x, position.y }, ImGui::GetColorU32(ImGuiCol_Text), row.name.c_str());
 
 		handle_item(row, ordered_paths, is_clicked);
 		ImGui::PopID();
 
 		ImGui::TableSetColumnIndex(1);
-		ImGui::TextDisabled("%s", row.type.c_str());
+		ImGui::TextColored(Gui_Widgets::NOTE_COLOR, "%s", row.type.c_str());
 	}
 	ImGui::EndTable();
 }
@@ -633,9 +623,7 @@ void Assets_Window::draw_dialogs()
 
 		if (!dialog_error.empty())
 		{
-			ImGui::PushStyleColor(ImGuiCol_Text, ERROR_COLOR);
-			ImGui::TextWrapped("%s", dialog_error.c_str());
-			ImGui::PopStyleColor();
+			Gui_Widgets::draw_text(dialog_error, Gui_Widgets::ERROR_COLOR);
 		}
 
 		bool confirmed = confirmed_with_enter;
@@ -666,20 +654,20 @@ void Assets_Window::draw_dialogs()
 		ImGui::Text("Delete %zu item(s) and everything inside them?", delete_paths.size());
 		for (std::size_t i = 0; i < delete_paths.size() && i < MAX_LISTED_ITEMS; ++i) ImGui::BulletText("%s", delete_paths[i].c_str());
 		if (delete_paths.size() > MAX_LISTED_ITEMS)
-			ImGui::TextDisabled("... and %zu more", delete_paths.size() - MAX_LISTED_ITEMS);
+			ImGui::TextColored(Gui_Widgets::NOTE_COLOR, "... and %zu more", delete_paths.size() - MAX_LISTED_ITEMS);
 
 		if (!delete_users.empty())
 		{
 			ImGui::Separator();
-			ImGui::PushStyleColor(ImGuiCol_Text, WARNING_COLOR);
+			ImGui::PushStyleColor(ImGuiCol_Text, Gui_Widgets::WARNING_COLOR);
 			ImGui::TextUnformatted("These assets use what is deleted, and will lose it:");
 			ImGui::PopStyleColor();
 			for (std::size_t i = 0; i < delete_users.size() && i < MAX_LISTED_ITEMS; ++i) ImGui::BulletText("%s", delete_users[i].c_str());
 			if (delete_users.size() > MAX_LISTED_ITEMS)
-				ImGui::TextDisabled("... and %zu more", delete_users.size() - MAX_LISTED_ITEMS);
+				ImGui::TextColored(Gui_Widgets::NOTE_COLOR, "... and %zu more", delete_users.size() - MAX_LISTED_ITEMS);
 		}
 		ImGui::Separator();
-		ImGui::TextDisabled("The files are deleted from the disk and cannot be recovered. Scenes are not checked.");
+		ImGui::TextColored(Gui_Widgets::NOTE_COLOR, "The files are deleted from the disk and cannot be recovered. Scenes are not checked.");
 
 		if (ImGui::Button("Delete", ImVec2{ 120.0f, 0.0f }))
 		{

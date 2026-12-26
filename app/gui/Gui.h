@@ -151,6 +151,8 @@ private:
 	// default values for ImGui widgets
 	static constexpr float INPUT_FIELD_WIDTH{ 70.0f }, INPUT_FIELD_HEIGHT{ 20.0f };
 	static constexpr float BUTTON_WIDTH{ 55.0f }, BUTTON_HEIGHT{ 22.5f };
+	static constexpr float MIN_COMBO_WIDTH{ 120.0f }; // the narrowest that a combo box gets to stay next to its label
+	static constexpr float OPTIONS_INDENT{ 10.0f };   // of the options of a debug mode, below their title
 	static constexpr float POPUP_BUTTON_WIDTH{ 120.0f }, POPUP_BUTTON_HEIGHT{ 20.0f };
 	static constexpr float POPUP_WIDTH{ 400.0f };
 	static constexpr float FILE_DIALOG_POPUP_WIDTH{ 1000.0f }, FILE_DIALOG_POPUP_HEIGHT{ 600.0f };
