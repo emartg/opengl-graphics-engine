@@ -2569,7 +2569,7 @@ void GUI::draw_create_material_popup()
 		}
 		ImGui::EndDisabled();
 		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(POPUP_BUTTON_WIDTH, POPUP_BUTTON_HEIGHT)))
+		if (ImGui::Button("Cancel", ImVec2(POPUP_BUTTON_WIDTH, POPUP_BUTTON_HEIGHT)) || Gui_Widgets::is_dialog_cancelled())
 			ImGui::CloseCurrentPopup();
 
 		ImGui::EndPopup();

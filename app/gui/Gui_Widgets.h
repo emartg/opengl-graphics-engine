@@ -1,7 +1,8 @@
 /*
  * Gui_Widgets.h
  * This file defines the Gui_Widgets class, which draws the texts that the windows of the App share, wrapped so that none is cut in a
- * narrow window, and holds the colors of the messages, chosen to be read on the light background of the windows (at least 4.5 to 1).
+ * narrow window, holds the colors of the messages, chosen to be read on the light background of the windows (at least 4.5 to 1), and
+ * tells when a dialog is cancelled with Escape.
  */
 
 #pragma once
@@ -39,4 +40,8 @@ public:
 	// Draws the label of a control of the given width (the narrowest that it can be used with), which goes after the label, or below
 	// it if both do not fit in the line
 	static void draw_label(std::string_view label, float control_width);
+
+	// Returns whether Escape cancels the dialog (a modal popup) that is being drawn: ImGui closes the menus and the lists with Escape,
+	// but not the dialogs. To be called once in each frame of the dialog, after its text fields and outside of the popups that it opens
+	static bool is_dialog_cancelled();
 };
