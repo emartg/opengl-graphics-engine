@@ -14,6 +14,7 @@ As of version **v0.10.0**, the engine is functional but has several known constr
 | **Rotation Instability** | *Y-axis rotation ghosting* and *rotation axis coupling* appear due to quaternion-Euler conversions, causing abrupt jumps when rotating in certain orientations. | Usability. |
 | **Residual Flicker** | In dense reflective/refractive scenes, minor flicker can persist on environment maps, despite ping-pong buffering mitigation. | Visual quality. |
 | **Limited Automated Tests** | Unit tests cover the utilities and geometry classes, and a smoke test checks that the App renders without errors, but the rendered images are not compared automatically (rendering changes are still validated manually). | QA, regression prevention. |
+| **Names with Any Letter on Windows** | The Core converts paths to text and back with the code page of the program, which by default is one of the system's, with the letters of a few languages. The App sets UTF-8. An application that does not (see [Using the Engine from Another CMake Project](build_instructions.md#using-the-engine-from-another-cmake-project)) cannot read a model under a folder with accents, and ends with an exception when its assets directory has a file whose name has other letters. In every application, a letter that the font of its GUI does not have is drawn as `?` (Japanese or Chinese ones, in the App). | Portability. |
 | **No macOS Support** | Windows and Linux are supported and built by the CI. macOS only provides OpenGL up to 4.1, below the required 4.5. | Portability. |
 
 ## Performance Limitations

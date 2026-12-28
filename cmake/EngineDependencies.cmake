@@ -53,6 +53,27 @@ if(ENGINE_BUILD_PLATFORM)
     target_compile_definitions(engine_imgui PRIVATE USE_DIALOG_EXIT_WITH_KEY IGFD_EXIT_KEY=ImGuiKey_Escape)
 endif()
 
+# Makes UTF-8 the code page of the given executable on Windows, with a manifest (Windows 10 version 1903 or later; an older
+# one ignores it), so that the paths with any letter work: the arguments of the command line, the files that the C library
+# opens, and the conversions between std::filesystem::path and std::string, which the Engine uses everywhere, take the code
+# page of the program, which is one of the system's by default and has only the letters of a few languages. The program also
+# has to call std::setlocale(LC_CTYPE, ".UTF-8") at the start of main, for the functions of the C library that convert
+# characters (the file dialog uses them). It does nothing on the other platforms, where the paths are already in UTF-8.
+# It is a function (functions are global in CMake), so consumers of the Engine can use it for their executables: an
+# application decides it for itself, because it changes the text of the whole program
+function(engine_use_utf8_code_page target)
+    if(MSVC)
+        target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/utf8_code_page.manifest")
+    elseif(WIN32)
+        target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/utf8_code_page.rc")
+        # the resource compiler looks for the manifest there
+        set_source_files_properties("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/utf8_code_page.rc" PROPERTIES
+            INCLUDE_DIRECTORIES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
+            OBJECT_DEPENDS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/utf8_code_page.manifest"
+        )
+    endif()
+endfunction()
+
 # Copies the runtime dependencies (DLLs) built by vcpkg beside the executable of the given target, so that it can be
 # run from the build tree. It is only needed with MinGW: with MSVC, vcpkg already copies the DLLs used by each
 # executable, and on Linux the shared libraries are found by the system. It is a function (functions are global in

@@ -160,12 +160,24 @@ void GUI::configure_gui_style()
 	ImGuiIO&    io    = ImGui::GetIO();    // get ImGui IO object for font and style settings
 	ImGuiStyle& style = ImGui::GetStyle(); // get the ImGui style object
 
-	// add custom fonts to the ImGui context, setting one as the default font
+	// add custom fonts to the ImGui context, setting one as the default font, with the alphabets that they have (by default, ImGui
+	// loads only the letters of the Western European languages), so that the names of folders and files can be read. Any other
+	// letter is drawn as '?'. ImGui keeps the pointer to the ranges until it builds the fonts
+	static constexpr ImWchar GLYPH_RANGES[]{
+		0x0020, 0x024F, // Latin, with the letters with accents of the European languages
+		0x0370, 0x052F, // Greek and Cyrillic
+		0x1E00, 0x1EFF, // more Latin letters (Vietnamese, for example)
+		0x2010, 0x2026, // dashes, quotation marks, and the ellipsis
+		0x20AC, 0x20AC, // the euro sign
+		0,
+	};
 	io.Fonts->AddFontDefault();
-	ImFont* mediumFont =
-		io.Fonts->AddFontFromFileTTF(Core::get_instance()->get_resource_path("fonts/RobotoMono-Medium.ttf").c_str(), 16.0f);
-	ImFont* boldFont = io.Fonts->AddFontFromFileTTF(Core::get_instance()->get_resource_path("fonts/RobotoMono-Bold.ttf").c_str(), 16.0f);
-	io.FontDefault   = mediumFont; // set the medium font as the default font
+	const auto add_font = [&io](const char* file) {
+		return io.Fonts->AddFontFromFileTTF(Core::get_instance()->get_resource_path(file).c_str(), 16.0f, nullptr, GLYPH_RANGES);
+	};
+	ImFont* mediumFont = add_font("fonts/RobotoMono-Medium.ttf");
+	ImFont* boldFont   = add_font("fonts/RobotoMono-Bold.ttf");
+	io.FontDefault     = mediumFont; // set the medium font as the default font
 	// set the member fonts for the GUI class
 	medium_font = mediumFont;
 	bold_font   = boldFont;
