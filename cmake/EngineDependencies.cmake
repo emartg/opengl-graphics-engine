@@ -49,6 +49,8 @@ if(ENGINE_BUILD_PLATFORM)
     )
     target_link_libraries(engine_imgui PUBLIC glfw OpenGL::GL)
     target_compile_features(engine_imgui PUBLIC cxx_std_17)
+    # Escape cancels the file dialog, as its Cancel button does (options of ImGuiFileDialogConfig.h that only its .cpp reads)
+    target_compile_definitions(engine_imgui PRIVATE USE_DIALOG_EXIT_WITH_KEY IGFD_EXIT_KEY=ImGuiKey_Escape)
 endif()
 
 # Copies the runtime dependencies (DLLs) built by vcpkg beside the executable of the given target, so that it can be

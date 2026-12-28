@@ -218,7 +218,10 @@ void GLFW_Renderer::key_callback(GLFWwindow* window, int key, int scancode, int 
 	// and Escape must not close the window). WantTextInput is used and not WantCaptureKeyboard, which is also true whenever a GUI window
 	// has the focus when keyboard navigation is enabled (for example after selecting a node in a window), and Delete and Escape must
 	// work then. The ImGui context does not exist before the GUI is initialized
-	if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput)
+	// They belong to the GUI too while a popup is open (a menu, the list of a combo, or a dialog), whatever it contains: the user presses
+	// Escape to leave it, and Delete must not delete the node behind it. This callback runs before the one of ImGui, so the popup that
+	// a key press closes is still open here, and the same press never closes the window too
+	if (ImGui::GetCurrentContext() && (ImGui::GetIO().WantTextInput || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)))
 		return;
 
 	// delegate the key callback to the Input_Manager

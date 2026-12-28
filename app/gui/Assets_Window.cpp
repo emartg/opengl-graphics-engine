@@ -630,7 +630,7 @@ void Assets_Window::draw_dialogs()
 		if (ImGui::Button(is_rename ? "Rename" : "Create", ImVec2{ 120.0f, 0.0f }))
 			confirmed = true;
 		ImGui::SameLine();
-		const bool cancelled = ImGui::Button("Cancel", ImVec2{ 120.0f, 0.0f });
+		const bool cancelled = ImGui::Button("Cancel", ImVec2{ 120.0f, 0.0f }) || Gui_Widgets::is_dialog_cancelled();
 
 		if (confirmed)
 		{
@@ -675,7 +675,7 @@ void Assets_Window::draw_dialogs()
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2{ 120.0f, 0.0f }))
+		if (ImGui::Button("Cancel", ImVec2{ 120.0f, 0.0f }) || Gui_Widgets::is_dialog_cancelled())
 			ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 	}

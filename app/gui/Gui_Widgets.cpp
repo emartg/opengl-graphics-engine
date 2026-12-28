@@ -1,7 +1,7 @@
 /*
  * Gui_Widgets.cpp
  * This file implements the Gui_Widgets class, which draws the texts that the windows of the App share, wrapped so that none is cut in a
- * narrow window.
+ * narrow window, and tells when a dialog is cancelled with Escape.
  */
 
 #include "Gui_Widgets.h"
@@ -45,4 +45,13 @@ void Gui_Widgets::draw_label(std::string_view label, float control_width)
 {
 	draw_text(label);
 	same_line_if_fits(control_width);
+}
+
+bool Gui_Widgets::is_dialog_cancelled()
+{
+	// the shortcut is the dialog's only while the dialog itself has the focus: with a list open in it, Escape closes only the list
+	if (ImGui::Shortcut(ImGuiKey_Escape))
+		return true;
+	// a text field that is being edited takes the key first, but one press is enough: the dialogs start in the field of the name
+	return ImGui::GetIO().WantTextInput && ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 }
