@@ -248,6 +248,10 @@ void GUI::configure_gui_style()
 	colors[ImGuiCol_TabDimmed]           = ImVec4(0.75f, 0.77f, 0.80f, 1.00f);
 	colors[ImGuiCol_TabDimmedSelected]   = ImVec4(0.88f, 0.65f, 0.42f, 1.00f);
 
+	// the header of a table, such as the list of the file dialog, and the line below it
+	colors[ImGuiCol_TableHeaderBg]     = ImVec4(0.75f, 0.77f, 0.80f, 1.00f);
+	colors[ImGuiCol_TableBorderStrong] = ImVec4(0.65f, 0.68f, 0.72f, 1.00f);
+
 	colors[ImGuiCol_TextSelectedBg]        = ImVec4(0.95f, 0.70f, 0.45f, 0.35f);
 	colors[ImGuiCol_DragDropTarget]        = ImVec4(0.98f, 0.60f, 0.20f, 0.90f);
 	colors[ImGuiCol_NavCursor]             = ImVec4(0.95f, 0.55f, 0.20f, 1.00f);
