@@ -24,6 +24,9 @@ target_include_directories(App PRIVATE
 target_link_libraries(App PRIVATE Engine::Platform)
 target_compile_features(App PRIVATE cxx_std_23)
 
+# Paths with any letter on Windows (with the call of main to std::setlocale)
+engine_use_utf8_code_page(App)
+
 # Stage the runtime dependencies (DLLs) beside the executable for local runs (MinGW only, see the function).
 # Resources and assets are not copied: the Core locates them at runtime (beside the executable, in the
 # installation layout, in the working directory, or in the Engine's source tree for development builds).
@@ -80,6 +83,20 @@ if(ENGINE_BUILD_TESTS)
 	)
 	add_test(NAME App_Missing_Assets_Dir_Test COMMAND App --assets-dir ${CMAKE_BINARY_DIR}/missing_assets_directory)
 	set_tests_properties(App_Missing_Assets_Dir_Test PROPERTIES WILL_FAIL TRUE LABELS smoke)
+
+	# the names of the folders and the files can have the letters of any language: the assets that the example scene needs,
+	# in a folder with accents, Greek, and Japanese letters, and with a file whose name has them too
+	set(_app_any_letter "café_Ελλάδα_日本語")
+	set(_app_any_letter_dir "${CMAKE_CURRENT_BINARY_DIR}/${_app_any_letter}")
+	file(COPY ${ENGINE_ROOT_DIR}/assets/materials DESTINATION ${_app_any_letter_dir})
+	file(COPY ${ENGINE_ROOT_DIR}/assets/skyboxes/faces/sample/day_sky DESTINATION ${_app_any_letter_dir}/skyboxes/faces/sample)
+	configure_file(${ENGINE_ROOT_DIR}/assets/shapes/cube.shape.json ${_app_any_letter_dir}/shapes/${_app_any_letter}.shape.json COPYONLY)
+	add_test(NAME App_Any_Letter_Smoke_Test COMMAND App --assets-dir ${_app_any_letter_dir} --frames 10)
+	set_tests_properties(App_Any_Letter_Smoke_Test PROPERTIES
+		FAIL_REGULAR_EXPRESSION "\\[ERROR"
+		TIMEOUT 300
+		LABELS smoke
+	)
 
 	# an unknown scene must be rejected (with an error code) before the window is created, so no display is needed
 	add_test(NAME App_Unknown_Scene_Test COMMAND App --scene unknown-scene)

@@ -21,6 +21,7 @@
  */
 
 #include <charconv>
+#include <clocale>
 #include <cstdint>
 #include <filesystem>
 #include <system_error>
@@ -65,6 +66,13 @@ bool initialize_core(Core* engine, bool interactive);
 
 int main(int argc, char** argv)
 {
+#ifdef _WIN32
+	// the C library converts the characters of the paths in UTF-8 too, the code page that the manifest of the program sets (see
+	// engine_use_utf8_code_page in cmake/EngineDependencies.cmake), so that the names of folders and files can have any letter. Only
+	// the characters change: the numbers keep their decimal point
+	std::setlocale(LC_CTYPE, ".UTF-8");
+#endif
+
 	// parse the command-line options
 	App_Options options;
 	if (!parse_command_line(argc, argv, options))

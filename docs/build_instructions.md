@@ -317,6 +317,26 @@ The consumer must provide the Engine's dependencies (GLFW, GLM, Assimp, and nloh
 
 With MinGW, vcpkg does not copy the DLLs beside the executables, so consumers should call `engine_stage_runtime_dependencies(<target>)` (defined in `cmake/EngineDependencies.cmake`) for each executable, as the App, the unit tests, and the consumer test do. It copies the DLLs installed by vcpkg (Debug or Release ones, depending on the configuration) after each build, and does nothing with MSVC, whose DLLs are copied by vcpkg, or on Linux. One custom target for each output directory does the copying, and the executables of that directory depend on it, so that executables that share a folder never copy the same files at the same time in a parallel build.
 
+On Windows, a program reads and writes the names of folders and files in the code page of the system, which has the letters of a few languages only: a model under a folder with accents cannot be read, and a file with a Greek name in the assets directory ends the program. To accept any letter, an application works in UTF-8, as the App does, with two steps:
+
+```cmake
+engine_use_utf8_code_page(MyApp) # a manifest with the code page UTF-8 (it does nothing on the other platforms)
+```
+
+```cpp
+#include <clocale>
+
+int main(int argc, char** argv)
+{
+#ifdef _WIN32
+    std::setlocale(LC_CTYPE, ".UTF-8"); // before anything else
+#endif
+    // ...
+}
+```
+
+Both are needed: the manifest gives the arguments of the command line and the files that are opened in UTF-8, and `std::setlocale` does the same for the functions of the C library that convert characters, which the file dialog uses. Do not use only `std::setlocale`: a path with accents of the command line would no longer be found. It needs Windows 10 version 1903 or later; an older Windows ignores the manifest. The Engine does not do it by itself, because it changes the text of the whole program. An application that cannot have the manifest can use only `std::setlocale` if it reads its arguments again with `GetCommandLineW` and converts them to UTF-8.
+
 ## Building with CMake Presets from the Command Line
 
 The preset workflow can also be run entirely from a Visual Studio Developer PowerShell:
@@ -377,7 +397,7 @@ In VS Code, the arguments can be set in the `args` of the launch configuration; 
 With the `ENGINE_BUILD_TESTS` option enabled, the build registers two kinds of tests in CTest:
 
 - **Unit tests** (label `unit`): the `Engine_Unit_Tests` executable, written with [GoogleTest](https://github.com/google/googletest), tests the Core classes that do not require an OpenGL context (e.g., `String_Utils`, `File_System_Utils`, and `Random`), so they run on any machine. GoogleTest is taken from an installed package if one is found (e.g., `libgtest-dev` on Linux), and is otherwise downloaded (pinned version and hash) during the configuration.
-- **Smoke tests** (label `smoke`): run `App --frames 120` (the example scene) and a few frames of each test scene (with 10 objects in the stress test scenes), and fail if the App exits with an error code (e.g., the OpenGL 4.5 context cannot be created, or a shader fails to compile) or prints any `[ERROR` message. Other tests check that an unknown scene name is rejected, that the App runs with `--assets-dir` set to the engine's assets, and that a missing assets directory is rejected.
+- **Smoke tests** (label `smoke`): run `App --frames 120` (the example scene) and a few frames of each test scene (with 10 objects in the stress test scenes), and fail if the App exits with an error code (e.g., the OpenGL 4.5 context cannot be created, or a shader fails to compile) or prints any `[ERROR` message. Other tests check that an unknown scene name is rejected, that the App runs with `--assets-dir` set to the engine's assets and to a folder whose name has accents, Greek, and Japanese letters, with a file that has them too, and that a missing assets directory is rejected.
 
 The build presets only build the App, so the unit test executable must be requested explicitly. When it was not built, CTest prints `No tests were found!!!` and still returns 0, so a script that checks the exit code would go on as if the tests had passed: `--no-tests=error` makes CTest fail instead.
 

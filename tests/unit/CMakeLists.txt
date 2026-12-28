@@ -33,6 +33,9 @@ add_executable(Engine_Unit_Tests ${SOURCES})
 target_link_libraries(Engine_Unit_Tests PRIVATE Engine::Core GTest::gtest_main)
 target_compile_features(Engine_Unit_Tests PRIVATE cxx_std_23)
 
+# Paths with any letter on Windows, for the tests of the names of folders and files (PathLettersTest.cpp)
+engine_use_utf8_code_page(Engine_Unit_Tests)
+
 # Name of the executable file, used by the tests of File_System_Utils::get_executable_directory(),
 # and the Engine's resources and assets directories, used by the tests of the engine's own files
 target_compile_definitions(Engine_Unit_Tests PRIVATE
