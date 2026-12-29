@@ -22,7 +22,10 @@ jobs:
     timeout-minutes: 90
     env:
       PRESET: ninja-msvc-release
+      # the name of the triplet in the key of the vcpkg binary cache, and the triplet that builds the packages, both as in the CI
+      # workflow: its packages, which this workflow reuses, have the hash of that triplet (see cmake/vcpkg_triplets_ci)
       TRIPLET: x64-windows
+      PACKAGE_TRIPLET: x64-windows-ci
     steps:
       - name: Check out the repository
         # the release event checks out the tag of the release; a manual run, the selected branch
@@ -47,14 +50,18 @@ jobs:
           $changed | ForEach-Object { "$($_.Name)=$($_.Value)" } | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Output "Compiler: $($cl.Source)" "Variables: $($changed.Name -join ', ')"
 
-      - name: Identify the compiler version
-        # part of the key of the vcpkg binary cache, as in the CI workflow
+      - name: Identify the compiler and tool versions
+        # part of the key of the vcpkg binary cache, as in the CI workflow, which says why
         id: compiler
         shell: pwsh
         run: |
           $version = "msvc-$env:VCToolsVersion"
           Write-Output "Compiler: $version"
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          $cmakeVersion = ((cmake --version | Select-Object -First 1) -split " ")[-1]
+          $tools = "cmake-$cmakeVersion-pwsh-$($PSVersionTable.PSVersion)"
+          Write-Output "Tools: $tools"
+          "tools=$tools" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Set up vcpkg at the baseline of the manifest
         # after the MSVC developer environment, which may set VCPKG_ROOT to the vcpkg instance of Visual Studio
@@ -70,17 +77,18 @@ jobs:
           "VCPKG_BINARY_SOURCES=clear;files,$env:RUNNER_TEMP\vcpkg-binary-cache,readwrite" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Restore the vcpkg binary cache
-        # the cache saved by the CI workflow on main (x64-windows contains the Debug and Release packages);
-        # it is only restored, so the dependencies are built from source if it is missing
+        # the cache saved by the MSVC job of the CI workflow on main, with the same key (each package has its Debug and
+        # Release libraries); it is only restored, so the dependencies are built from source if it is missing
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}\vcpkg-binary-cache
-          key: vcpkg-${{ env.TRIPLET }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-${{ env.TRIPLET }}-${{ steps.compiler.outputs.version }}-${{ steps.compiler.outputs.tools }}-${{ hashFiles('vcpkg.json', 'cmake/vcpkg_triplets/**', 'cmake/vcpkg_triplets_ci/**') }}
           restore-keys: |
-            vcpkg-${{ env.TRIPLET }}-${{ steps.compiler.outputs.version }}-
+            vcpkg-${{ env.TRIPLET }}-${{ steps.compiler.outputs.version }}-${{ steps.compiler.outputs.tools }}-
 
       - name: Configure
-        run: cmake --preset ${{ env.PRESET }}
+        # with the triplets of the CI workflow: vcpkg reuses a package only if its hash is the same, and the triplet is part of it
+        run: cmake --preset ${{ env.PRESET }} "-DVCPKG_TARGET_TRIPLET=${{ env.PACKAGE_TRIPLET }}" "-DVCPKG_HOST_TRIPLET=${{ env.PACKAGE_TRIPLET }}" "-DVCPKG_OVERLAY_TRIPLETS=${{ github.workspace }}/cmake/vcpkg_triplets_ci;${{ github.workspace }}/cmake/vcpkg_triplets"
 
       - name: Build
         run: cmake --build --preset ${{ env.PRESET }} --parallel --target App
