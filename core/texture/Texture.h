@@ -100,6 +100,8 @@ public:
 
 	// Setters
 	void set_texture_type(const Texture_Type type) { texture_type = type; }
+	// tells the texture that its image file was renamed or moved (the image is not loaded again)
+	void set_texture_path(const std::string& new_path) { path = new_path; }
 
 	// Loads a texture from a file and returns the texture id
 	GLuint load_texture_from_file(const GLchar* path);

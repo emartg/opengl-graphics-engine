@@ -767,6 +767,7 @@ bool Assets_Window::rename_item(const std::string& path, const std::string& name
 		return false;
 
 	const std::string new_path = renamed.generic_string();
+	Core::get_instance()->get_material_library()->retarget_files(registry.get_root() / path, registry.get_root() / renamed);
 	clear_file_caches();
 	// what was selected and the folder that is shown follow the item
 	selection.retarget(path, new_path);
@@ -1488,6 +1489,7 @@ void Assets_Window::move_items(const std::vector<std::string>& paths, const std:
 		{
 			++moved;
 			const std::string moved_path = new_path.generic_string();
+			Core::get_instance()->get_material_library()->retarget_files(registry.get_root() / path, registry.get_root() / new_path);
 			selection.retarget(path, moved_path);
 			if (is_same_or_inside(current_folder, path))
 				current_folder = moved_path + current_folder.substr(path.size());
