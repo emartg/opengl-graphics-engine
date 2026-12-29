@@ -460,7 +460,7 @@ Each job has a time limit (10 minutes for formatting, 30 minutes for Linux build
 
 ## Release Packages
 
-The `.github/workflows/release.yml` workflow builds the `ninja-msvc-release` preset and packages the App for Windows: when a release is published on GitHub, it attaches `opengl-graphics-engine-<tag>-windows-x64.zip` to it, and when it is started manually (**Actions** > **Release** > **Run workflow**), it uploads the package as an artifact of the run, to check it before a release.
+The `.github/workflows/release.yml` workflow builds the `ninja-msvc-release` preset and packages the App for Windows: when a release is published on GitHub, it attaches `opengl-graphics-engine-<tag>-windows-x64.zip` to it, and when it is started manually (**Actions** > **Release** > **Run workflow**), it uploads the package as an artifact of the run, to check it before a release. It configures with the triplets of the CI (`cmake/vcpkg_triplets_ci`) and restores the cache that the MSVC job of the CI saved on `main`, so vcpkg builds the dependencies again only when there is no cache for the versions of the runner image.
 
 The package is the installation of the `App` component, which contains the App, its DLLs (including the MSVC runtime, so the Visual C++ Redistributable is not required), and the resources and assets, but not the Core and Platform libraries. The same package can be created locally from a Release build:
 
