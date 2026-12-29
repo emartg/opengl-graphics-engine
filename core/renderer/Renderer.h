@@ -29,6 +29,7 @@
 #include <glad/glad.h> // holds all OpenGL type declarations
 #include <glm/glm.hpp>
 
+#include "../material/Material_Preview_Cache.h"
 #include "../utils/geometry/Shadow_Projection.h"
 
 // Forward declaration of classes to avoid cyclic includes and allow virtual interfaces and pointers
@@ -37,9 +38,9 @@ class Node;
 class Render_Pass;
 struct Render_Pass_Specification;
 class Shadow_Map_Pass;
+class Material_Preview_Pass;
 class Shader;
 class Shader_Library;
-class Material;
 class Mesh;
 class Texture;
 
@@ -344,6 +345,16 @@ public:
 	bool set_shadow_map_size(GLuint size);
 	// Chooses the light whose map the Shadow Map view shows (0 for the first map), and reports a change in the console
 	void set_shown_shadow_map_light_id(std::uint32_t light_id);
+	// Returns a texture with the preview of a material: a sphere drawn with it, and with the given parameters that an object
+	// overrides (those that the material allows), in a small studio with lights of its own, so that the image does not depend on the
+	// scene. It is an opaque image of Material_Preview_Pass::IMAGE_SIZE pixels of side, with mipmaps, whose first row is the one at
+	// the bottom (ImGui shows it upright with the texture coordinates (0, 1) and (1, 0) for its corners).
+	// It is called while the GUI is built, in every frame that shows the preview: the image is drawn later in the same frame, before
+	// the GUI, and only if the material, its shader, or the overrides have changed since it was drawn. The renderer owns the
+	// texture, which can hold another preview once this one is no longer asked for, so it is not kept for another frame. Returns 0
+	// when there is no preview: no material, or one without a shader that works, or more than
+	// Material_Preview_Cache::MAX_PREVIEWS different previews in one frame
+	GLuint get_material_preview(const std::shared_ptr<Material>& material, const Material_Parameters& overrides = {});
 	// Prints, once, the passes of the next frame in order and each drawn node with its render path, then the totals
 	void request_frame_breakdown() { is_frame_breakdown_requested = true; }
 
@@ -508,6 +519,14 @@ protected:
 	// drawn there (the depths are compared as distances, so the same fraction holds near and far from the camera)
 	static constexpr GLfloat OUTLINE_RELATIVE_DEPTH_BIAS{ 0.001f };
 
+	// previews of the materials (see get_material_preview): which ones are kept, their OpenGL objects, created when the first one is
+	// asked for, whether they could not be created (so that it is tried and reported once), and the number of them drawn for the
+	// last frame
+	Material_Preview_Cache                 material_preview_cache;
+	std::unique_ptr<Material_Preview_Pass> material_preview_pass;
+	bool                                   has_material_preview_error{ false };
+	std::size_t                            drawn_material_preview_count{ 0 };
+
 	// buffers for the skybox cube
 	GLuint skybox_vao{}, skybox_vbo{}, skybox_ebo{};
 
@@ -614,6 +633,11 @@ protected:
 	// directional light with the number of its shadow map while the shadows are on,
 	// and binds it
 	void upload_lights();
+
+	// Draws the previews of the materials that were asked for while the GUI was built and have changed (see get_material_preview),
+	// forward, one object each. The framebuffer, the viewport, the light buffer, and the cubemaps are put back afterwards, so that
+	// the frame of the scene is the same with previews and without them
+	void render_material_previews();
 
 	// Returns the specification of the main pass of the given size, which the comparison pass shares: one color attachment, and
 	// a depth and stencil texture (the outline composite reads the depth)

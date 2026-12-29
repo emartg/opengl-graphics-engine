@@ -23,3 +23,16 @@ python tools/generate_skyboxes.py day_sky --size 512 --output out/skyboxes
 The first command makes all of them with faces of 2048 pixels, which takes a while (the basement is ray traced); the
 second makes one, smaller, in another folder, to try a change. A skybox of the engine is drawn with the values of its
 images as they are, so the script writes what is to be seen.
+
+## `generate_preview_studio.py`
+
+Makes the studio around the sphere in the previews of the materials, `resources/studio`: a cubemap of six PNG faces of
+256 pixels, with grey walls, two soft lights, and a checkered floor. It needs the same as the script above, whose
+functions it uses:
+
+```
+python tools/generate_preview_studio.py
+python tools/generate_preview_studio.py --size 512 --output out/studio
+```
+
+The second command makes larger faces in another folder, to try a change.

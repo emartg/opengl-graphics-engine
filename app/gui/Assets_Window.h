@@ -180,6 +180,10 @@ private:
 	Asset_Icon_Images&                               icon_images;                    // the images of the icons (the GUI's)
 	// the kind of each light asset, read from its descriptor for its icon (empty if it cannot be read), kept until the files change
 	std::map<std::string, std::optional<Light_Type>> light_type_cache;
+	// the material of the library that was loaded from each material asset (none if the library has no such material), for its
+	// preview, kept until the files change or a material is added to the library (whose number of materials is kept to know it)
+	std::map<std::string, std::weak_ptr<Material>> loaded_material_cache;
+	std::size_t                                    loaded_material_cache_library_size{ 0 };
 
 	// asset dropped onto the scene, which place_dropped_asset places in the next frame
 	std::optional<Scene_Drop> pending_scene_drop;
@@ -219,10 +223,16 @@ private:
 	void handle_item(const Row& row, const std::vector<std::string>& ordered_paths, bool is_clicked);
 
 
+	// Draws the image of a folder or an asset as a square of the given size, with its top left corner at the given position of a draw
+	// list: the preview of a material (see Renderer::get_material_preview), and the icon of anything else and of a material without
+	// a preview, such as one that is not in the library (showing a folder does not load its materials)
+	void draw_item_image(ImDrawList* draw_list, const Row& row, const ImVec2& position, float size);
+
 	// Returns the icon of an asset (the one of a light depends on its kind, which its descriptor says)
 	Asset_Icon get_asset_icon(const Asset& asset);
 
-	// Forgets what was read from the files (the sizes, the attributes of the Properties window, and the kinds of the lights)
+	// Forgets what was read from the files (the sizes, the attributes of the Properties window, the kinds of the lights, and the
+	// materials that were loaded from them)
 	void clear_file_caches();
 
 	// Draws the dialogs (new folder, rename, and delete)
@@ -301,6 +311,11 @@ private:
 	// model a dragged material is given to
 	static void draw_node_highlight(const Node& node);
 
+	// Returns the material of the library whose descriptor is the given file, or nullptr if there is none
+	static std::shared_ptr<Material> find_loaded_material(const std::filesystem::path& file);
+	// Returns the material of the library whose descriptor is the given asset, or nullptr if there is none. The answer is kept, so
+	// that the disk is not asked in every frame
+	std::shared_ptr<Material> get_loaded_material(const std::string& path);
 	// Returns the material of the library whose descriptor is the given file, loading it into the library if it is not there yet
 	// (e.g., a descriptor added to the assets directory while the App runs), or nullptr (and the error) if it cannot be loaded
 	std::shared_ptr<Material> find_or_load_material(const std::filesystem::path& file, std::string& error) const;
