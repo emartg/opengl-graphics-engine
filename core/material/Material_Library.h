@@ -133,6 +133,12 @@ public:
 	// the file is the name of another material of the library (or not the default name, for the default material)
 	bool reload(Material& material, const Shader_Library& shader_library, std::string& error) const;
 
+	// Tells the materials of the library that a file or a folder was renamed or moved (e.g., by Asset_Registry::rename or
+	// Asset_Registry::move, which change what is on the disk), after it was: the descriptor files and the textures that have the
+	// old path, or are inside it, take the new one, so that saving or reloading a material uses the files where they are now.
+	// Nothing is read or written. Returns the number of materials that changed
+	std::size_t retarget_files(const std::filesystem::path& old_path, const std::filesystem::path& new_path) const;
+
 	// Removes every material from the library
 	void clear() { materials.clear(); }
 

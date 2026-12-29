@@ -2,8 +2,8 @@
  * MaterialLibraryTest.cpp
  * This file contains the unit tests of the Material_Library class that do not require an OpenGL context:
  * the parsing of material descriptors (fields, parameter types, and textures), the search of descriptor files,
- * the writing and saving of descriptors, the names of new descriptor files, the duplication and renaming of
- * materials, and the validity of the descriptors of the engine's own materials.
+ * the writing and saving of descriptors, the files that are renamed or moved, the names of new descriptor files, the
+ * duplication and renaming of materials, and the validity of the descriptors of the engine's own materials.
  */
 
 #include <algorithm>
@@ -21,6 +21,7 @@
 #include "core/material/Material_Library.h"
 #include "core/shader/Shader.h"
 #include "core/shader/Shader_Library.h"
+#include "core/texture/Texture.h"
 
 namespace fs = std::filesystem;
 
@@ -409,6 +410,75 @@ TEST(MaterialLibraryTest, SavesAMaterialToADescriptorFileThatBecomesItsFile)
 	// a file that cannot be written (in a directory that does not exist) is reported, and keeps the material's file
 	EXPECT_FALSE(Material_Library::save(material, dir / "missing" / "test.material.json", error));
 	EXPECT_EQ(material.get_file_path(), dir / "test.material.json");
+
+	std::error_code remove_error;
+	fs::remove_all(dir, remove_error);
+}
+
+// Renamed and Moved Files
+// -----------------------
+TEST(MaterialLibraryTest, AMaterialFollowsItsFileWhenItIsRenamed)
+{
+	const fs::path dir = fs::temp_directory_path() / "engine_unit_tests_MaterialFollowsItsFile";
+	fs::remove_all(dir);
+	fs::create_directories(dir);
+	auto             shader = std::make_shared<Shader>("Test Shader", "test.vert.glsl", "test.frag.glsl");
+	Material_Library library;
+	const auto       material = library.add(std::make_shared<Material>("Test", shader));
+	const auto       other    = library.add(std::make_shared<Material>("Other", shader));
+	const auto       unsaved  = library.add(std::make_shared<Material>("Unsaved", shader));
+	std::string      error;
+	ASSERT_TRUE(Material_Library::save(*material, dir / "old.material.json", error)) << error;
+	ASSERT_TRUE(Material_Library::save(*other, dir / "old.material.json.material.json", error)) << error; // starts like the old one
+
+	fs::rename(dir / "old.material.json", dir / "new.material.json");
+	EXPECT_EQ(library.retarget_files(dir / "old.material.json", dir / "new.material.json"), 1u);
+	EXPECT_EQ(material->get_file_path(), dir / "new.material.json");
+	EXPECT_EQ(other->get_file_path(), dir / "old.material.json.material.json");
+	EXPECT_TRUE(unsaved->get_file_path().empty());
+
+	// saving it writes the file where it is now, and not the old one again
+	ASSERT_TRUE(Material_Library::save(*material, material->get_file_path(), error)) << error;
+	EXPECT_FALSE(fs::exists(dir / "old.material.json"));
+
+	std::error_code remove_error;
+	fs::remove_all(dir, remove_error);
+}
+
+TEST(MaterialLibraryTest, AMaterialFollowsTheFolderOfItsFilesAndOfItsTextures)
+{
+	const fs::path dir = fs::temp_directory_path() / "engine_unit_tests_MaterialFollowsAFolder";
+	fs::remove_all(dir);
+	fs::create_directories(dir / "materials" / "metals");
+	fs::create_directories(dir / "textures" / "wood");
+	auto             shader = std::make_shared<Shader>("Test Shader", "test.vert.glsl", "test.frag.glsl");
+	Material_Library library;
+	const auto       material = library.add(std::make_shared<Material>("Test", shader));
+	const auto       sharing  = library.add(std::make_shared<Material>("Sharing", shader));
+	material->set_file_path(dir / "materials" / "metals" / "test.material.json");
+	// the path of a texture as a descriptor gives it, relative to its own folder (a texture without an OpenGL texture)
+	const auto texture = std::make_shared<Texture>("Test Texture", 0u, Texture_Type::UNDEFINED);
+	texture->set_texture_path((dir / "materials" / "metals" / ".." / ".." / "textures" / "wood" / "oak.png").string());
+	material->set_texture("albedo_map", texture);
+	material->set_texture("opacity_map", nullptr);
+	sharing->set_texture("albedo_map", texture);
+
+	// the folder of the texture is moved, with the material in its place
+	fs::rename(dir / "textures" / "wood", dir / "wood");
+	EXPECT_EQ(library.retarget_files(dir / "textures" / "wood", dir / "wood"), 1u); // the texture is shared, and moved once
+	EXPECT_EQ(fs::path{ texture->get_texture_path() }, dir / "wood" / "oak.png");
+	EXPECT_EQ(material->get_file_path(), dir / "materials" / "metals" / "test.material.json");
+
+	// a folder above the material is renamed: it is saved with the path of its texture from its new place
+	fs::rename(dir / "materials", dir / "surfaces");
+	EXPECT_EQ(library.retarget_files(dir / "materials", dir / "surfaces"), 1u);
+	EXPECT_EQ(material->get_file_path(), dir / "surfaces" / "metals" / "test.material.json");
+	std::string error;
+	ASSERT_TRUE(Material_Library::save(*material, material->get_file_path(), error)) << error;
+	EXPECT_NE(read_file(material->get_file_path()).find("\"../../wood/oak.png\""), std::string::npos);
+	EXPECT_FALSE(fs::exists(dir / "materials"));
+
+	EXPECT_EQ(library.retarget_files(dir / "nothing", dir / "something"), 0u);
 
 	std::error_code remove_error;
 	fs::remove_all(dir, remove_error);

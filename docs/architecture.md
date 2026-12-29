@@ -203,7 +203,7 @@ The diagrams of this section show the engine at work rather than its classes.
 </div>
 <p><i>Fig 15. Selecting a Node With a Click</i></p>
 
-**Moving assets** (Fig. 16): items dragged onto a folder of the ASSETS window are moved at the start of the next frame, after `Asset_Registry::get_move_error` has found no reason to refuse; the registry never overwrites, rewrites the texture paths of the materials that the move affects, keeps the identifiers, and scans the directory again.
+**Moving assets** (Fig. 16): items dragged onto a folder of the ASSETS window are moved at the start of the next frame, after `Asset_Registry::get_move_error` has found no reason to refuse; the registry never overwrites, rewrites the texture paths of the materials that the move affects, keeps the identifiers, and scans the directory again, and the materials that are loaded take the new paths of their files (`Material_Library::retarget_files`), as after a rename.
 
 <div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:20px;">
 <img src="diagrams/gui/asset_move.png" alt="asset_move" title="Moving Assets" style="height:1100px; width:auto;" />

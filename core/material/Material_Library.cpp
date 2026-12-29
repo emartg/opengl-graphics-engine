@@ -63,6 +63,15 @@ namespace
 			value);
 	}
 
+	// Returns a path in a form that can be compared with others, whether the file is still there or not: absolute, and without
+	// "..", symbolic links, or another case of the letters where the file system ignores it, in the part of the path that exists
+	std::filesystem::path resolve_path(const std::filesystem::path& path)
+	{
+		std::error_code       code;
+		std::filesystem::path resolved = std::filesystem::weakly_canonical(std::filesystem::absolute(path, code), code);
+		return code ? path.lexically_normal() : resolved;
+	}
+
 	// Reads a whole text file. Returns false if it cannot be opened
 	bool read_text_file(const std::filesystem::path& file, std::string& text)
 	{
@@ -534,6 +543,50 @@ bool Material_Library::rename(Material& material, const std::string& new_name, s
 			  << std::endl;
 	material.set_name(new_name);
 	return true;
+}
+
+std::size_t Material_Library::retarget_files(const std::filesystem::path& old_path, const std::filesystem::path& new_path) const
+{
+	const std::filesystem::path old_place = resolve_path(old_path);
+	// the new path of a file that has the old one or is inside it, or an empty path for any other file (and for no file)
+	const auto get_new_path = [&old_place, &new_path](const std::filesystem::path& file) {
+		if (file.empty())
+			return std::filesystem::path{};
+		const std::filesystem::path place = resolve_path(file);
+		auto [old_part, part]             = std::mismatch(old_place.begin(), old_place.end(), place.begin(), place.end());
+		if (old_part != old_place.end())
+			return std::filesystem::path{};
+		std::filesystem::path new_file = new_path;
+		for (; part != place.end(); ++part) new_file /= *part;
+		return new_file;
+	};
+
+	std::size_t changed_count{ 0 };
+	for (const auto& material : materials)
+	{
+		bool is_changed{ false };
+		if (const auto new_file = get_new_path(material->get_file_path()); !new_file.empty())
+		{
+			material->set_file_path(new_file);
+			is_changed = true;
+		}
+		for (const auto& [slot, texture] : material->get_textures())
+		{
+			if (!texture)
+				continue;
+			// a texture that several materials share has its new path already when the second one is reached
+			if (const auto new_file = get_new_path(texture->get_texture_path()); !new_file.empty())
+			{
+				texture->set_texture_path(new_file.string());
+				is_changed = true;
+			}
+		}
+		changed_count += is_changed ? 1 : 0;
+	}
+	if (changed_count > 0)
+		std::cout << "[INFO::MATERIAL_LIBRARY::retarget_files] The files of " << changed_count << " material(s) are now at "
+				  << new_path.string() << std::endl;
+	return changed_count;
 }
 
 bool Material_Library::reload(Material& material, const Shader_Library& shader_library, std::string& error) const
