@@ -265,6 +265,7 @@ bool Shader::compile_program()
 	uniforms          = std::move(program_uniforms);
 	uniform_locations.clear(); // the locations of the previous program mean nothing in the new one
 	last_compile_succeeded = true;
+	++compile_count;
 
 	std::cout << "[SUCCESS::SHADER::compile_program] Shader with name '" << name << "' compiled and linked successfully" << std::endl;
 	return true; // return true if compilation and linking were successful

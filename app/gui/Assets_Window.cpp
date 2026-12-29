@@ -460,8 +460,7 @@ void Assets_Window::draw_grid_view(const std::vector<Row>& rows, const std::vect
 		if (is_visible)
 		{
 			draw_list->PushClipRect(cell, ImVec2{ cell.x + cell_width, cell.y + cell_height }, true);
-			icon_images
-				.draw(draw_list, row.icon, ImVec2{ cell.x + (cell_width - icon_size) * 0.5f, cell.y + style.FramePadding.y }, icon_size);
+			draw_item_image(draw_list, row, ImVec2{ cell.x + (cell_width - icon_size) * 0.5f, cell.y + style.FramePadding.y }, icon_size);
 			float text_y{ cell.y + icon_size + style.FramePadding.y * 2.0f };
 			for (const std::string& line : String_Utils::split_into_lines(row.label, line_characters, CELL_NAME_LINES))
 			{
@@ -506,8 +505,10 @@ void Assets_Window::draw_list_view(const std::vector<Row>& rows, const std::vect
 		if (is_name_cut && ImGui::GetDragDropPayload() == nullptr)
 			Tooltip::show_for_item(row.name);
 
-		// a small icon before the name, drawn over the item, which stays the last one for what handle_item does
-		icon_images.draw(draw_list, row.icon, position, icon_side);
+		// a small image before the name, drawn over the item, which stays the last one for what handle_item does (the rows that are
+		// scrolled out of the view need none, so no preview is drawn for them)
+		if (ImGui::IsItemVisible())
+			draw_item_image(draw_list, row, position, icon_side);
 		draw_list->AddText(ImVec2{ name_x, position.y }, ImGui::GetColorU32(ImGuiCol_Text), row.name.c_str());
 
 		handle_item(row, ordered_paths, is_clicked);
@@ -565,6 +566,25 @@ void Assets_Window::handle_item(const Row& row, const std::vector<std::string>& 
 	}
 }
 
+void Assets_Window::draw_item_image(ImDrawList* draw_list, const Row& row, const ImVec2& position, float size)
+{
+	if (row.icon == Asset_Icon::MATERIAL)
+	{
+		const GLuint preview = Core::get_instance()->get_renderer()->get_material_preview(get_loaded_material(row.path));
+		if (preview != 0)
+		{ // the first row of the image is the one at the bottom
+			draw_list->AddImage(
+				static_cast<ImTextureID>(preview),
+				position,
+				ImVec2{ position.x + size, position.y + size },
+				ImVec2{ 0.0f, 1.0f },
+				ImVec2{ 1.0f, 0.0f });
+			return;
+		}
+	}
+	icon_images.draw(draw_list, row.icon, position, size);
+}
+
 Asset_Icon Assets_Window::get_asset_icon(const Asset& asset)
 {
 	if (asset.type != Asset_Type::LIGHT)
@@ -589,6 +609,7 @@ void Assets_Window::clear_file_caches()
 	size_cache.clear();
 	properties_path.clear();
 	light_type_cache.clear();
+	loaded_material_cache.clear();
 }
 
 void Assets_Window::draw_dialogs()
@@ -1417,17 +1438,39 @@ void Assets_Window::draw_node_highlight(const Node& node)
 	draw_list->PopClipRect();
 }
 
-std::shared_ptr<Material> Assets_Window::find_or_load_material(const fs::path& file, std::string& error) const
+std::shared_ptr<Material> Assets_Window::find_loaded_material(const fs::path& file)
 {
-	auto core = Core::get_instance();
-	for (const auto& material : core->get_material_library()->get_materials())
+	for (const auto& material : Core::get_instance()->get_material_library()->get_materials())
 	{
 		std::error_code code;
 		if (!material->get_file_path().empty() && fs::equivalent(material->get_file_path(), file, code))
 			return material;
 	}
+	return nullptr;
+}
+
+std::shared_ptr<Material> Assets_Window::get_loaded_material(const std::string& path)
+{
+	// a material that was added to the library may be the one of a file that had none
+	const std::size_t library_size = Core::get_instance()->get_material_library()->get_materials().size();
+	if (library_size != loaded_material_cache_library_size)
+	{
+		loaded_material_cache.clear();
+		loaded_material_cache_library_size = library_size;
+	}
+	auto cached = loaded_material_cache.find(path);
+	if (cached == loaded_material_cache.end())
+		cached = loaded_material_cache.emplace(path, find_loaded_material(registry.get_root() / path)).first;
+	return cached->second.lock();
+}
+
+std::shared_ptr<Material> Assets_Window::find_or_load_material(const fs::path& file, std::string& error) const
+{
+	if (auto material = find_loaded_material(file))
+		return material;
 
 	// not in the library yet: loaded with the shaders of the library, and added to it (with a numeric suffix if its name is taken)
+	auto                      core     = Core::get_instance();
 	std::shared_ptr<Material> material = Material_Library::load_file(file, *core->get_shader_library(), error);
 	return material ? core->get_material_library()->add(material) : nullptr;
 }

@@ -16,7 +16,6 @@
 
 #include <bit>
 #include <cstddef>
-#include <cstring>
 #include <iomanip>
 #include <iterator>
 #include <map>
@@ -26,6 +25,8 @@
 #include "SKYBOX.h"      // skybox vertex data
 #include "SCREEN_QUAD.h" // screen-quad vertex data
 #include "Render_Pass.h"
+#include "Light_Data.h"
+#include "Material_Preview_Pass.h"
 #include "Shadow_Map_Pass.h"
 #include "../Core.h"
 #include "../Node.h"
@@ -217,6 +218,9 @@ void Renderer::release_resources()
 	is_coverage_complete = false;
 	shadow_map_pass.reset();
 	shadow_maps.clear();
+	material_preview_pass.reset();
+	material_preview_cache.clear();
+	has_material_preview_error = false;
 
 	// delete screen-quad GL objects if created, and reset their ids (so that they are not deleted twice)
 	if (screen_quad_ebo)
@@ -533,6 +537,10 @@ void Renderer::frame_start_config()
 	if (scene_manager->get_skybox())
 		convert_hdr_to_cubemap_if_needed();
 	update_dynamic_env_maps();
+
+	// draw the previews of the materials that the GUI has just asked for, before the scene, which sets the matrices of every shader
+	// again
+	render_material_previews();
 
 	// process pending picking request before main scene rendering
 	core->get_selection_manager()->process_pending_pick(camera.get(), core->get_node_manager().get());
@@ -1246,25 +1254,6 @@ void Renderer::upload_shadow_maps()
 
 void Renderer::upload_lights()
 {
-	// light data, laid out as the Light_Data struct of the lit shaders (std430: each vec4 takes 16 bytes)
-	struct Light_Data
-	{
-		glm::vec4 position;    // xyz: world-space position (point lights and spotlights), w: light type
-		glm::vec4 direction;   // xyz: world-space direction (directional lights and spotlights), w: number of the shadow map,
-							   // counted from 1, or 0 without one (directional lights)
-		glm::vec4 ambient;     // rgb: ambient component
-		glm::vec4 diffuse;     // rgb: diffuse component
-		glm::vec4 specular;    // rgb: specular component
-		glm::vec4 attenuation; // x: constant, y: linear, z: quadratic factor (point lights and spotlights)
-		glm::vec4 cutoffs;     // x: inner, y: outer cut-off (spotlights)
-	};
-	static_assert(sizeof(Light_Data) == 7 * sizeof(glm::vec4), "Light_Data must match the std430 layout of the shaders");
-
-	// light types, as defined in the lit shaders
-	constexpr float DIRECTIONAL_LIGHT{ 0.0f };
-	constexpr float POINT_LIGHT{ 1.0f };
-	constexpr float SPOTLIGHT{ 2.0f };
-
 	// with a light isolated, only that light is uploaded (see set_isolated_light_id and check_isolated_light)
 	const auto& light_nodes = Core::get_instance()->get_node_manager()->get_nodes(Node_Type::LIGHT);
 
@@ -1291,7 +1280,7 @@ void Renderer::upload_lights()
 					? static_cast<float>(shadow_map - shadow_maps.begin() + 1)
 					: 0.0f;
 				directional_lights.push_back(
-					Light_Data{ glm::vec4{ 0.0f, 0.0f, 0.0f, DIRECTIONAL_LIGHT },
+					Light_Data{ glm::vec4{ 0.0f, 0.0f, 0.0f, Light_Data::DIRECTIONAL_LIGHT },
 								glm::vec4{ directional_light->get_direction_in_world(), shadow_map_number },
 								glm::vec4{ directional_light->get_ambient(), 0.0f },
 								glm::vec4{ directional_light->get_diffuse(), 0.0f },
@@ -1304,7 +1293,7 @@ void Renderer::upload_lights()
 			{
 				auto point_light = dynamic_cast<Point_Light*>(light);
 				point_lights.push_back(
-					Light_Data{ glm::vec4{ point_light->get_position_in_world(), POINT_LIGHT },
+					Light_Data{ glm::vec4{ point_light->get_position_in_world(), Light_Data::POINT_LIGHT },
 								glm::vec4{ 0.0f },
 								glm::vec4{ point_light->get_ambient(), 0.0f },
 								glm::vec4{ point_light->get_diffuse(), 0.0f },
@@ -1317,7 +1306,7 @@ void Renderer::upload_lights()
 			{
 				auto spotlight = dynamic_cast<Spotlight*>(light);
 				spotlights.push_back(
-					Light_Data{ glm::vec4{ spotlight->get_position_in_world(), SPOTLIGHT },
+					Light_Data{ glm::vec4{ spotlight->get_position_in_world(), Light_Data::SPOTLIGHT },
 								glm::vec4{ spotlight->get_direction_in_world(), 0.0f },
 								glm::vec4{ spotlight->get_ambient(), 0.0f },
 								glm::vec4{ spotlight->get_diffuse(), 0.0f },
@@ -1333,17 +1322,11 @@ void Renderer::upload_lights()
 		}
 	}
 
-	// buffer contents: the number of lights (padded to 16 bytes, the alignment of the struct array that follows
-	// it in the std430 layout), followed by the lights
-	const GLint            light_count = static_cast<GLint>(directional_lights.size() + point_lights.size() + spotlights.size());
-	std::vector<std::byte> buffer_data(16 + light_count * sizeof(Light_Data));
-	std::memcpy(buffer_data.data(), &light_count, sizeof(light_count));
-	std::size_t offset{ 16 };
-	for (const auto* group : { &directional_lights, &point_lights, &spotlights })
-	{
-		std::memcpy(buffer_data.data() + offset, group->data(), group->size() * sizeof(Light_Data));
-		offset += group->size() * sizeof(Light_Data);
-	}
+	// buffer contents: the number of lights, followed by the lights
+	std::vector<Light_Data> scene_lights = std::move(directional_lights);
+	scene_lights.insert(scene_lights.end(), point_lights.begin(), point_lights.end());
+	scene_lights.insert(scene_lights.end(), spotlights.begin(), spotlights.end());
+	const std::vector<std::byte> buffer_data = make_light_buffer_data(scene_lights);
 
 	// upload the data (reallocating the storage every frame, so that the driver does not wait for the previous
 	// frame's draw calls) and bind the buffer to the binding point read by the shaders
@@ -1354,7 +1337,111 @@ void Renderer::upload_lights()
 	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, LIGHT_BUFFER_BINDING, light_ssbo);
 	glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
-	light_count_last_frame = static_cast<std::size_t>(light_count);
+	light_count_last_frame = scene_lights.size();
+}
+
+GLuint Renderer::get_material_preview(const std::shared_ptr<Material>& material, const Material_Parameters& overrides)
+{
+	if (has_material_preview_error || !material || !material->get_shader() || material->get_shader()->get_shader_program_id() == 0)
+		return 0;
+
+	if (!material_preview_pass)
+	{
+		// the six images of the studio, in the order of the faces of a cubemap (right, left, top, bottom, front, back)
+		std::vector<std::string> studio_faces;
+		for (const char* face : { "posx", "negx", "posy", "negy", "posz", "negz" })
+			studio_faces.push_back(Core::get_instance()->get_resource_path(std::string{ "studio/" } + face + ".png"));
+
+		material_preview_pass = std::make_unique<Material_Preview_Pass>();
+		if (!material_preview_pass->create(studio_faces))
+		{
+			std::cerr << "[ERROR::RENDERER::get_material_preview] The framebuffer of the material previews is incomplete" << std::endl;
+			material_preview_pass.reset();
+			has_material_preview_error = true;
+			return 0;
+		}
+		std::cout << "[INFO::RENDERER::get_material_preview] Material previews created: images of " << Material_Preview_Pass::IMAGE_SIZE
+				  << " x " << Material_Preview_Pass::IMAGE_SIZE << ", at most " << Material_Preview_Cache::MAX_PREVIEWS << std::endl;
+	}
+
+	const auto index = material_preview_cache.request(material, overrides);
+	return index ? material_preview_pass->get_or_create_image(*index) : 0;
+}
+
+void Renderer::render_material_previews()
+{
+	const auto previews          = material_preview_cache.finish_frame();
+	drawn_material_preview_count = previews.size();
+	if (previews.empty() || !material_preview_pass)
+		return;
+
+	// what the previews change and is put back at the end: the framebuffer, the viewport, and the cubemaps of the two units that they
+	// use (a material whose shader samples an environment map, but that asks for none, is drawn with what is bound there)
+	GLint previous_fbo{ 0 }, previous_viewport[4]{};
+	GLint previous_first_cubemap{ 0 }, previous_environment_cubemap{ 0 };
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous_fbo);
+	glGetIntegerv(GL_VIEWPORT, previous_viewport);
+	glActiveTexture(GL_TEXTURE0 + ENVIRONMENT_MAP_UNIT);
+	glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &previous_environment_cubemap);
+	glActiveTexture(GL_TEXTURE0);
+	glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &previous_first_cubemap);
+
+	glm::mat4       view         = Material_Preview_Pass::get_view_matrix();
+	glm::mat4       projection   = Material_Preview_Pass::get_projection_matrix();
+	const glm::mat3 inv_view_rot = glm::transpose(glm::mat3(view));
+	const auto&     studio       = material_preview_pass->get_studio();
+	const GLuint    studio_id    = studio ? studio->get_texture_id() : 0;
+
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, LIGHT_BUFFER_BINDING, material_preview_pass->get_light_buffer_id());
+	if (!skybox_vao)
+		init_skybox_cube();
+
+	for (const auto& preview : previews)
+	{
+		material_preview_pass->start_image();
+		if (studio && skybox_shader)
+			render_skybox_cube(studio, view, projection);
+
+		// the material, as bind_material sets it for a node, on a sphere at the origin
+		const Shader& shader = *preview.material->get_shader();
+		shader.use();
+		shader.set_mat4("u_view", view);
+		shader.set_mat4("u_projection", projection);
+		shader.set_mat3("u_inv_view_rot", inv_view_rot);
+		shader.set_mat4("u_model", glm::mat4{ 1.0f });
+		shader.set_bool("u_instanced", GL_FALSE);
+		preview.material->apply();
+		preview.material->apply(preview.overrides);
+
+		// the environment map is the studio, also for a material with a dynamic one, so a preview never captures the scene. The unit
+		// of the sampler is put back too, for a material of the same shader that asks for no environment map
+		if (preview.material->get_environment_mode() == Environment_Mode::NONE)
+			material_preview_pass->draw_sphere();
+		else
+		{
+			const GLint sampler_location = glGetUniformLocation(shader.get_shader_program_id(), "u_environment_map");
+			GLint       previous_unit{ 0 };
+			if (sampler_location >= 0)
+				glGetUniformiv(shader.get_shader_program_id(), sampler_location, &previous_unit);
+			glActiveTexture(GL_TEXTURE0 + ENVIRONMENT_MAP_UNIT);
+			glBindTexture(GL_TEXTURE_CUBE_MAP, studio_id);
+			glActiveTexture(GL_TEXTURE0);
+			shader.set_int("u_environment_map", ENVIRONMENT_MAP_UNIT);
+			material_preview_pass->draw_sphere();
+			shader.set_int("u_environment_map", previous_unit);
+		}
+		material_preview_pass->finish_image(preview.index);
+	}
+
+	glActiveTexture(GL_TEXTURE0 + ENVIRONMENT_MAP_UNIT);
+	glBindTexture(GL_TEXTURE_CUBE_MAP, static_cast<GLuint>(previous_environment_cubemap));
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_CUBE_MAP, static_cast<GLuint>(previous_first_cubemap));
+	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, LIGHT_BUFFER_BINDING, light_ssbo);
+	glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+	glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous_fbo));
+	glViewport(previous_viewport[0], previous_viewport[1], previous_viewport[2], previous_viewport[3]);
 }
 
 Renderer::Instancing_Counts Renderer::render_opaque_nodes(const std::vector<std::shared_ptr<Node>>& nodes, Draw_Stage stage)
@@ -1901,6 +1988,8 @@ void Renderer::print_frame_breakdown(
 		<< (is_shadow_mapping_enabled ? shadow_maps.size() : std::size_t{ 0 }) << " with shadows\n";
 	if (!dynamic_env_maps.empty())
 		out << "  " << ++pass << ". Dynamic environment maps: " << dynamic_env_maps.size() << ", captured forward\n";
+	if (drawn_material_preview_count > 0)
+		out << "  " << ++pass << ". Material previews: " << drawn_material_preview_count << ", drawn forward, for the GUI\n";
 	if (has_comparison)
 		out << "  " << ++pass << ". Forward comparison: the passes below drawn forward into the comparison pass, for the "
 			<< get_screen_debug_mode_name(static_cast<GLuint>(Screen_Debug_Mode::PATH_DIFFERENCE)) << " view\n";

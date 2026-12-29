@@ -14,6 +14,7 @@
 #include "Shader_Preprocessor.h"
 #include "Uniform_Location_Cache.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -79,6 +80,9 @@ public:
 	// Getters
 	GLuint get_shader_program_id() const { return shader_program_id; }
 	bool   get_last_compile_succeeded() const { return last_compile_succeeded; }
+	// number of times that the shader's own program was replaced by a new one (0 before it is compiled). It tells that a shader was
+	// reloaded, which the identifier of the program does not: OpenGL can give a new program the identifier of a deleted one
+	std::uint32_t get_compile_count() const { return compile_count; }
 	// names of the texture slots of the shader's materials (samplers of its u_material struct, see Material::apply)
 	const std::vector<std::string>& get_texture_slots() const { return texture_slots; }
 	// values of the material parameters that a material does not set (the others are zero, see Material::apply)
@@ -127,7 +131,8 @@ private:
 	std::string geometry_shader_path; // path to the geometry shader file (optional)
 	std::string fragment_shader_path; // path to the fragment shader file
 
-	bool last_compile_succeeded{ false }; // whether the last compilation (or reload) succeeded
+	bool          last_compile_succeeded{ false }; // whether the last compilation (or reload) succeeded
+	std::uint32_t compile_count{ 0 };              // number of compilations (and reloads) that succeeded, see get_compile_count
 
 	std::vector<std::string> texture_slots; // names of the texture slots of the shader's materials
 
