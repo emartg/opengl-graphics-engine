@@ -385,7 +385,7 @@ Do not reuse a build directory previously configured with MinGW, Visual Studio, 
 
 The App accepts the following command-line options:
 
-- `--scene NAME` (or `--scene=NAME`): load the scene with the given name (`example` by default). The scenes are registered in `app/scenes/Scenes.cpp`: the example scene, the workshop scene, and test scenes for reflective and refractive materials and for performance (stress tests).
+- `--scene NAME` (or `--scene=NAME`): load the scene with the given name (`example` by default). The scenes are registered in `app/scenes/Scenes.cpp`: the example scene (which has a mirror and a glass that capture their surroundings), the workshop scene, and the stress test scenes, for the performance.
 - `--objects N` (or `--objects=N`): number of objects of the scenes that allow choosing it (the stress test scenes, e.g., `--scene geometric-stress-1 --objects 5000`).
 - `--assets-dir PATH` (or `--assets-dir=PATH`): use the assets in `PATH` instead of the assets directory that the engine finds. It must be an existing directory (otherwise the App fails before starting). It is useful to try the ASSETS window and the Material Editor, which change files, on a copy of the assets: without the option, a development build changes the files of the source tree (see [Resources and Assets Location](#resources-and-assets-location)).
 - `--list-scenes`: print the available scenes, with their descriptions, and exit.
@@ -397,7 +397,7 @@ In VS Code, the arguments can be set in the `args` of the launch configuration; 
 With the `ENGINE_BUILD_TESTS` option enabled, the build registers two kinds of tests in CTest:
 
 - **Unit tests** (label `unit`): the `Engine_Unit_Tests` executable, written with [GoogleTest](https://github.com/google/googletest), tests the Core classes that do not require an OpenGL context (e.g., `String_Utils`, `File_System_Utils`, and `Random`), so they run on any machine. GoogleTest is taken from an installed package if one is found (e.g., `libgtest-dev` on Linux), and is otherwise downloaded (pinned version and hash) during the configuration.
-- **Smoke tests** (label `smoke`): run `App --frames 120` (the example scene) and a few frames of each test scene (with 10 objects in the stress test scenes), and fail if the App exits with an error code (e.g., the OpenGL 4.5 context cannot be created, or a shader fails to compile) or prints any `[ERROR` message. Other tests check that an unknown scene name is rejected, that the App runs with `--assets-dir` set to the engine's assets and to a folder whose name has accents, Greek, and Japanese letters, with a file that has them too, and that a missing assets directory is rejected.
+- **Smoke tests** (label `smoke`): run `App --frames 120` (the example scene) and a few frames of each other scene (with 10 objects in the stress test scenes), and fail if the App exits with an error code (e.g., the OpenGL 4.5 context cannot be created, or a shader fails to compile) or prints any `[ERROR` message. Other tests check that an unknown scene name is rejected, that the App runs with `--assets-dir` set to the engine's assets and to a folder whose name has accents, Greek, and Japanese letters, with a file that has them too, and that a missing assets directory is rejected.
 
 The build presets only build the App, so the unit test executable must be requested explicitly. When it was not built, CTest prints `No tests were found!!!` and still returns 0, so a script that checks the exit code would go on as if the tests had passed: `--no-tests=error` makes CTest fail instead.
 

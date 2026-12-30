@@ -54,6 +54,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Deferred shading is on by default (`Renderer::set_is_deferred_shading_enabled`): the opaque objects whose shaders have a G-buffer stage (the Lit shader of the engine) are drawn into the G-buffer and lit once per pixel, and the other objects (transparent ones, light gizmos, and those whose shaders have no G-buffer stage, such as the reflective and refractive ones) are drawn forward after them, as before. The image differs from the forward one by at most 1 of 255 in a channel in the scenes of the App, and the G-buffer now exists from the first frame (about 39 bytes per pixel of the scene viewport: 29 MB at 800 x 976, about 77 MB at 1920 x 1080). An application that wants the forward path calls `set_is_deferred_shading_enabled(false)`, and the App's Debug window has the check box.
 - The material of the Lit shader (its `Material` struct, the `u_material` uniform, and the functions that read its maps) moved from `resources/shaders/lit.frag.glsl` to `resources/shaders/include/lit_material.glsl`, which `lit.frag.glsl` includes, so that another fragment stage can read the material in the same way; what is drawn does not change. The include also builds the surface of a fragment (`get_surface`) and tells the fragments cut out of a texture (`is_cut_out`), so that the forward stage and the G-buffer stage draw the same surface. A unit test checks that every stage of the engine's shaders loads with the files that it includes.
 
+### Removed
+
+- The four test scenes of the App for reflective and refractive materials (`reflective-1`, `reflective-2`, `refractive-1`, and `refractive-2`), with their smoke tests. The example scene has a mirror sphere and a glass sphere that capture their surroundings, and the glass is seen in the mirror, so it draws and tests the same materials, and the workshop scene has a mirror and imported models.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added
