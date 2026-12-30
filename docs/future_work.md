@@ -22,7 +22,7 @@ Based on the experience gained and the limitations identified, the following imp
 
 | Version | Content |
 | ------- | ------- |
-| **v0.11.0** | Deferred shading (G-buffer and lighting pass) and shadow mapping (directional lights first), previews of the materials in the ASSETS window, then new performance measurements of the stress scenes, with their charts. |
+| **v0.11.0** | Deferred shading (G-buffer and lighting pass) and shadow mapping (directional lights first), previews of the materials in the ASSETS window, then new performance measurements of the stress scene, with their charts. |
 | **v0.12.0** | Normal mapping, Physically Based Rendering (PBR), Screen Space Ambient Occlusion (SSAO), and post-processing (tone mapping, gamma correction). |
 | **v0.13.0** | Order-independent transparency, compute shaders, and particles. |
 | **v0.14.0** | Editor improvements: multi-selection, viewport gizmos, and multi-camera support. |
