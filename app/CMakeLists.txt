@@ -51,13 +51,13 @@ if(MSVC)
 endif()
 
 # Smoke tests: render a fixed number of frames of a scene and exit (the example scene, and a few frames of each
-# test scene, with few objects in the stress test scenes to keep them fast).
+# other scene, with few objects in the stress test scenes to keep them fast).
 # They fail if the App exits with an error code or prints an error message, and they require a display
 # with OpenGL 4.5 support (e.g., a virtual X server with Mesa's llvmpipe software renderer on Linux).
-# The names of the test scenes must match the registry of scenes (see scenes/Scenes.cpp)
+# The names of the scenes must match the registry of scenes (see scenes/Scenes.cpp)
 if(ENGINE_BUILD_TESTS)
 	add_test(NAME App_Smoke_Test COMMAND App --frames 120)
-	set(_app_test_scenes workshop reflective-1 reflective-2 refractive-1 refractive-2)
+	set(_app_test_scenes workshop)
 	set(_app_stress_test_scenes geometric-stress-1 geometric-stress-2 reflective-stress)
 	set(_app_smoke_tests App_Smoke_Test)
 	foreach(_scene IN LISTS _app_test_scenes _app_stress_test_scenes)

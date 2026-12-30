@@ -1,8 +1,8 @@
 /*
  * Scenes.h
- * This file declares the scenes of the App (an example scene and several test scenes) and the registry that
- * names them, so that the scene to load is chosen when the App starts (see the --scene command-line option)
- * instead of by editing the code.
+ * This file declares the scenes of the App (an example scene, a workshop scene, and the stress test scenes) and the
+ * registry that names them, so that the scene to load is chosen when the App starts (see the --scene command-line
+ * option) instead of by editing the code.
  */
 
 #pragma once
@@ -35,12 +35,6 @@ void setup_example_scene(Core* engine);
 // Sets up a workshop scene in metres (a workbench with models, a wall with a mirror, and helper volumes), with a camera,
 // lights, and a skybox
 void setup_workshop_scene(Core* engine);
-
-// Set up test scenes for reflective and refractive materials (with dynamic environment maps)
-void setup_test_scene_reflective_1(Core* engine);
-void setup_test_scene_reflective_2(Core* engine);
-void setup_test_scene_refractive_1(Core* engine);
-void setup_test_scene_refractive_2(Core* engine);
 
 // Set up stress test scenes with the given number of randomly placed shapes: opaque (1), opaque and transparent (2),
 // or reflective, reflecting each other (reflective stress)
