@@ -87,7 +87,8 @@ private:
 
 	// Private Attributes
 	// ------------------
-	// the images of the icons of the assets, used by the ASSETS window and by the material section of the Properties window
+	// the images of the icons of the assets and the previews of the materials, used by the ASSETS window, the material section of the
+	// Properties window, and the Material Editor
 	Asset_Icon_Images icon_images;
 	// the ASSETS window (the folders and assets of the assets directory), and the node that was selected in the scene
 	// in the last frame, to know when the user selects something of the scene instead of an asset
@@ -156,7 +157,11 @@ private:
 	static constexpr float POPUP_BUTTON_WIDTH{ 120.0f }, POPUP_BUTTON_HEIGHT{ 20.0f };
 	static constexpr float POPUP_WIDTH{ 400.0f };
 	static constexpr float FILE_DIALOG_POPUP_WIDTH{ 1000.0f }, FILE_DIALOG_POPUP_HEIGHT{ 600.0f };
-	static constexpr float MATERIAL_EDITOR_WIDTH{ 460.0f }, MATERIAL_EDITOR_HEIGHT{ 560.0f };
+	static constexpr float MATERIAL_EDITOR_WIDTH{ 460.0f }, MATERIAL_EDITOR_HEIGHT{ 640.0f };
+	// sides of the previews of the materials: the one of a model, each one of a model with several mesh materials, and the edited one
+	static constexpr float MODEL_PREVIEW_SIZE{ 96.0f }, MESH_PREVIEW_SIZE{ 48.0f }, EDITOR_PREVIEW_SIZE{ 160.0f };
+	static constexpr float MIN_PREVIEW_TEXT_WIDTH{ 100.0f }; // the narrowest that the texts get to stay next to a preview
+	static constexpr float MIN_NAME_FIELD_WIDTH{ 120.0f };   // the narrowest that the field of a name gets to stay next to its label
 	// default values for ImGui controls
 	static constexpr float MIN_POSITION_VALUE{ -100.0f }, MAX_POSITION_VALUE{ 100.0f };
 	static constexpr float MIN_ROTATION_VALUE{ -360.0f }, MAX_ROTATION_VALUE{ 360.0f };
@@ -253,8 +258,16 @@ private:
 	// that its meshes are drawn with, with the buttons that edit and clear it, and the parameters that the model can change. A group has no
 	// material, and the section says so
 	void draw_material_section(Node& model);
-	// Draws the icon of a material, its name (with an asterisk if it has unsaved changes), and a line of detail below it
-	void draw_material_header(const Material& material, const std::string& detail);
+	// Draws a preview of a material, with the given overrides of an object, as a square item of the given size, and leaves the cursor
+	// next to it if the texts that follow fit there, or below it otherwise
+	void draw_material_preview(const std::shared_ptr<Material>& material, const Material_Parameters& overrides, float size);
+	// Draws the preview of a material that draws a model, with the overrides of the model, and its name (with an asterisk if it has
+	// unsaved changes) and a line of detail next to it or, in a narrow window, below it
+	void draw_material_header(
+		const std::shared_ptr<Material>& material,
+		const Material_Parameters&       overrides,
+		float                            preview_size,
+		const std::string&               detail);
 	// Logs that a material was assigned to a model, or (with no material) that its assigned material was removed
 	void log_material_assignment(const Node& model, const std::shared_ptr<Material>& material) const;
 	// Draws a control for each parameter of the shaders of the materials that draw a model with meshes (the color and the
