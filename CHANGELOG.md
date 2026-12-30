@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The `stress` scene of the App, to measure the performance of the renderer: a cloud of randomly placed cubes, all of them in view, with the command-line options `--objects N`, `--surface NAME` (`opaque`, `transparent`, or `mirror`), `--lights N` (point lights, besides its directional light), and `--seed N`, which makes the same scene again. The other scenes ignore them, with a warning. It replaces the three stress test scenes.
 - A live preview of the material in the Properties window and in the Material Editor of the App. The Material section of a model shows a sphere drawn with its material and with what the model changes of it, in place of the same icon for all, and a smaller one for each material of a model whose meshes have several. The Material Editor shows the material that it edits, so a material can be tried without giving it to an object. Both follow a value while it is dragged. In a narrow window, the name of the material goes below its preview. The Material Editor opens a little taller, to make room for it, and wraps the names of the shader and of the file.
 - Previews of the materials in the ASSETS window of the App: in place of the same icon for all, each material shows a sphere drawn with it, in the grid and in the list. The preview changes with the material while it is edited in the Material Editor, and when its shader is reloaded. A material that the library has not loaded keeps the icon, and so do the ones after the first 64 in view.
 - `Renderer::get_material_preview()`, for applications: a texture with the preview of a material, drawn as an object with the given overrides, to show in a GUI. It is drawn only when something of it changes, in a small studio with its own lights (`resources/studio`, made by `tools/generate_preview_studio.py`), so it does not depend on the scene, and the frame of the scene does not depend on it. `Shader::get_compile_count()` tells how many times the program of a shader was replaced.
@@ -56,6 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- The three stress test scenes of the App (`geometric-stress-1`, `geometric-stress-2`, and `reflective-stress`): the `stress` scene has the three kinds of objects (`--surface`). In the old ones the camera was among the objects, so most of them were out of view, and each run had a different scene.
 - The four test scenes of the App for reflective and refractive materials (`reflective-1`, `reflective-2`, `refractive-1`, and `refractive-2`), with their smoke tests. The example scene has a mirror sphere and a glass sphere that capture their surroundings, and the glass is seen in the mirror, so it draws and tests the same materials, and the workshop scene has a mirror and imported models.
 
 ## [0.10.0] - 2026-12-11

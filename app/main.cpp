@@ -14,7 +14,8 @@
  * management.
  * Command-line options:
  * - --scene NAME: load the scene with the given name (see --list-scenes; "example" by default).
- * - --objects N: number of objects of the scenes that allow choosing it (e.g., the stress test scenes).
+ * - --objects N, --surface NAME, --lights N, and --seed N: options of the stress scene: how many objects it has and their surface
+ * (opaque, transparent, or mirror), how many point lights, and the seed of its random numbers, which makes the same scene again.
  * - --list-scenes: print the available scenes and exit.
  * - --frames N: render N frames and exit (e.g., for automated smoke tests).
  * - --help: print the usage and exit.
@@ -29,6 +30,7 @@
 #include <limits>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 #include "gui/Gui.h"
 #include "scenes/Scenes.h"
@@ -41,11 +43,13 @@
 struct App_Options
 {
 	std::string_view scene_name{ "example" }; // name of the scene to load
-	int              object_count{ 0 };       // number of objects of the scene (0 means the scene's default)
+	Scene_Options    scene_options;           // options of the scene, for those that have them
 	std::uint64_t    max_frames{ 0 };         // number of frames to render before exiting (0 means no limit)
 	bool             list_scenes{ false };    // whether the list of scenes was requested
 	bool             show_help{ false };      // whether the usage was requested
 	std::string_view assets_dir;              // assets directory to use instead of the one that the engine finds (empty if none)
+
+	std::vector<std::string_view> given_scene_options; // names of the options of the scene that were given (e.g., "--objects")
 };
 
 // Parses the command-line arguments into the given options.
@@ -126,16 +130,13 @@ int main(int argc, char** argv)
 		return -1;
 	}
 
-	// set up the chosen scene, with the chosen number of objects or the scene's default
-	if (options.object_count > 0 && scene->default_object_count == 0)
-		std::cerr << "[WARNING::MAIN::main] The scene '" << scene->name << "' has a fixed number of objects, so --objects is ignored"
-				  << std::endl;
-	const int object_count = options.object_count > 0 ? options.object_count : scene->default_object_count;
-	std::cout << "[INFO::MAIN::main] Loading the scene '" << scene->name << "'";
-	if (scene->default_object_count > 0)
-		std::cout << " with " << object_count << " objects";
-	std::cout << std::endl;
-	scene->setup(engine, object_count);
+	// set up the chosen scene, with the chosen options if it has any
+	if (!scene->has_options)
+		for (const auto& option : options.given_scene_options)
+			std::cerr << "[WARNING::MAIN::main] The scene '" << scene->name << "' has no options, so " << option << " is ignored"
+					  << std::endl;
+	std::cout << "[INFO::MAIN::main] Loading the scene '" << scene->name << "'" << std::endl;
+	scene->setup(engine, options.scene_options);
 
 	engine->run(options.max_frames); // run the main loop of the engine, which will render the
 									 // scene and handle events
@@ -167,21 +168,19 @@ bool parse_command_line(int argc, char** argv, App_Options& options)
 		return true;
 	};
 
-	// converts a value to a positive integer no greater than the given maximum (the whole value must be a number).
+	// converts a value to an integer between the given minimum and maximum (the whole value must be a number).
 	// Returns false (with an error message) if the value is not valid
-	const auto to_positive_integer = [](std::string_view value, std::string_view option, std::uint64_t maximum, std::uint64_t& number) {
-		auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
-		if (error != std::errc{} || end != value.data() + value.size() || number == 0 || number > maximum)
-		{
-			std::cerr << "[ERROR::MAIN::parse_command_line] Invalid value for " << option << ": '" << value
-					  << "' (expected a positive integer";
-			if (maximum < std::numeric_limits<std::uint64_t>::max())
-				std::cerr << " no greater than " << maximum;
-			std::cerr << ")" << std::endl;
-			return false;
-		}
-		return true;
-	};
+	const auto to_integer =
+		[](std::string_view value, std::string_view option, std::uint64_t minimum, std::uint64_t maximum, std::uint64_t& number) {
+			auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
+			if (error != std::errc{} || end != value.data() + value.size() || number < minimum || number > maximum)
+			{
+				std::cerr << "[ERROR::MAIN::parse_command_line] Invalid value for " << option << ": '" << value
+						  << "' (expected an integer from " << minimum << " to " << maximum << ")" << std::endl;
+				return false;
+			}
+			return true;
+		};
 
 	// returns true if the argument is the given option, alone or followed by '=' and its value
 	const auto is_option = [](std::string_view argument, std::string_view option) {
@@ -217,14 +216,47 @@ bool parse_command_line(int argc, char** argv, App_Options& options)
 		{ // number of objects of the scene
 			std::uint64_t object_count{ 0 };
 			if (!read_value(i, argument, "--objects", value) ||
-				!to_positive_integer(value, "--objects", std::numeric_limits<int>::max(), object_count))
+				!to_integer(value, "--objects", 1, std::numeric_limits<int>::max(), object_count))
 				return false;
-			options.object_count = static_cast<int>(object_count);
+			options.scene_options.object_count = static_cast<int>(object_count);
+			options.given_scene_options.push_back("--objects");
+		}
+		else if (is_option(argument, "--surface"))
+		{ // surface of the objects of the scene
+			if (!read_value(i, argument, "--surface", value))
+				return false;
+			const auto surface = find_object_surface(value);
+			if (!surface)
+			{
+				std::cerr << "[ERROR::MAIN::parse_command_line] Invalid value for --surface: '" << value
+						  << "' (expected opaque, transparent, or mirror)" << std::endl;
+				return false;
+			}
+			options.scene_options.surface = *surface;
+			options.given_scene_options.push_back("--surface");
+		}
+		else if (is_option(argument, "--lights"))
+		{ // number of point lights of the scene
+			std::uint64_t light_count{ 0 };
+			if (!read_value(i, argument, "--lights", value) ||
+				!to_integer(value, "--lights", 0, std::numeric_limits<int>::max(), light_count))
+				return false;
+			options.scene_options.light_count = static_cast<int>(light_count);
+			options.given_scene_options.push_back("--lights");
+		}
+		else if (is_option(argument, "--seed"))
+		{ // seed of the random numbers of the scene
+			std::uint64_t seed{ 0 };
+			if (!read_value(i, argument, "--seed", value) ||
+				!to_integer(value, "--seed", 0, std::numeric_limits<std::uint32_t>::max(), seed))
+				return false;
+			options.scene_options.seed = static_cast<std::uint32_t>(seed);
+			options.given_scene_options.push_back("--seed");
 		}
 		else if (is_option(argument, "--frames"))
 		{ // number of frames to render before exiting
 			if (!read_value(i, argument, "--frames", value) ||
-				!to_positive_integer(value, "--frames", std::numeric_limits<std::uint64_t>::max(), options.max_frames))
+				!to_integer(value, "--frames", 1, std::numeric_limits<std::uint64_t>::max(), options.max_frames))
 				return false;
 		}
 		else
@@ -242,7 +274,10 @@ void print_usage(const char* program_name)
 	std::cout << "Usage: " << program_name << " [options]\n"
 			  << "Options:\n"
 			  << "  --scene NAME, --scene=NAME      Load the scene with the given name (\"example\" by default)\n"
-			  << "  --objects N, --objects=N        Number of objects of the scenes that allow choosing it (e.g., stress tests)\n"
+			  << "  --objects N, --objects=N        Number of objects of the stress scene (1000 by default, or 25 mirrors)\n"
+			  << "  --surface NAME, --surface=NAME  Surface of its objects: opaque (by default), transparent, or mirror\n"
+			  << "  --lights N, --lights=N          Number of its point lights, besides its directional light (0 by default)\n"
+			  << "  --seed N, --seed=N              Seed of its random numbers, to make the same scene again\n"
 			  << "  --assets-dir PATH               Use the assets in PATH (e.g., a copy, to try the ASSETS window safely)\n"
 			  << "  --list-scenes                   Print the available scenes and exit\n"
 			  << "  --frames N, --frames=N          Render N frames and exit (e.g., for automated smoke tests)\n"
@@ -255,8 +290,8 @@ void print_scenes()
 	for (const auto& scene : get_scenes())
 	{
 		std::cout << "  " << scene.name << ": " << scene.description;
-		if (scene.default_object_count > 0)
-			std::cout << " (" << scene.default_object_count << " objects by default)";
+		if (scene.has_options)
+			std::cout << " (options: --objects, --surface, --lights, and --seed)";
 		std::cout << "\n";
 	}
 	std::cout << std::flush;

@@ -51,23 +51,21 @@ if(MSVC)
 endif()
 
 # Smoke tests: render a fixed number of frames of a scene and exit (the example scene, and a few frames of each
-# other scene, with few objects in the stress test scenes to keep them fast).
+# other scene; the stress scene with each surface and with many lights, and with few objects to keep them fast).
 # They fail if the App exits with an error code or prints an error message, and they require a display
 # with OpenGL 4.5 support (e.g., a virtual X server with Mesa's llvmpipe software renderer on Linux).
 # The names of the scenes must match the registry of scenes (see scenes/Scenes.cpp)
 if(ENGINE_BUILD_TESTS)
 	add_test(NAME App_Smoke_Test COMMAND App --frames 120)
-	set(_app_test_scenes workshop)
-	set(_app_stress_test_scenes geometric-stress-1 geometric-stress-2 reflective-stress)
-	set(_app_smoke_tests App_Smoke_Test)
-	foreach(_scene IN LISTS _app_test_scenes _app_stress_test_scenes)
-		set(_arguments --scene ${_scene} --frames 10)
-		if(_scene IN_LIST _app_stress_test_scenes)
-			list(APPEND _arguments --objects 10)
-		endif()
-		add_test(NAME App_Scene_${_scene}_Smoke_Test COMMAND App ${_arguments})
-		list(APPEND _app_smoke_tests App_Scene_${_scene}_Smoke_Test)
+	add_test(NAME App_Scene_workshop_Smoke_Test COMMAND App --scene workshop --frames 10)
+	set(_app_smoke_tests App_Smoke_Test App_Scene_workshop_Smoke_Test)
+	set(_app_stress_arguments --scene stress --objects 10 --seed 1 --frames 10)
+	foreach(_surface opaque transparent mirror)
+		add_test(NAME App_Scene_stress_${_surface}_Smoke_Test COMMAND App ${_app_stress_arguments} --surface ${_surface})
+		list(APPEND _app_smoke_tests App_Scene_stress_${_surface}_Smoke_Test)
 	endforeach()
+	add_test(NAME App_Scene_stress_lights_Smoke_Test COMMAND App ${_app_stress_arguments} --lights 64)
+	list(APPEND _app_smoke_tests App_Scene_stress_lights_Smoke_Test)
 	set_tests_properties(${_app_smoke_tests} PROPERTIES
 		FAIL_REGULAR_EXPRESSION "\\[ERROR"
 		TIMEOUT 300
@@ -101,6 +99,9 @@ if(ENGINE_BUILD_TESTS)
 	# an unknown scene must be rejected (with an error code) before the window is created, so no display is needed
 	add_test(NAME App_Unknown_Scene_Test COMMAND App --scene unknown-scene)
 	set_tests_properties(App_Unknown_Scene_Test PROPERTIES WILL_FAIL TRUE LABELS smoke)
+	# and so must an unknown surface of the objects of the stress scene
+	add_test(NAME App_Unknown_Surface_Test COMMAND App --scene stress --surface unknown-surface)
+	set_tests_properties(App_Unknown_Surface_Test PROPERTIES WILL_FAIL TRUE LABELS smoke)
 endif()
 
 # Install the App, the resources, and the assets in the App component, so that they can be installed without the

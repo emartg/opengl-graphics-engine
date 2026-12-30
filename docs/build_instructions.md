@@ -385,8 +385,12 @@ Do not reuse a build directory previously configured with MinGW, Visual Studio, 
 
 The App accepts the following command-line options:
 
-- `--scene NAME` (or `--scene=NAME`): load the scene with the given name (`example` by default). The scenes are registered in `app/scenes/Scenes.cpp`: the example scene (which has a mirror and a glass that capture their surroundings), the workshop scene, and the stress test scenes, for the performance.
-- `--objects N` (or `--objects=N`): number of objects of the scenes that allow choosing it (the stress test scenes, e.g., `--scene geometric-stress-1 --objects 5000`).
+- `--scene NAME` (or `--scene=NAME`): load the scene with the given name (`example` by default). The scenes are registered in `app/scenes/Scenes.cpp`: the example scene (which has a mirror and a glass that capture their surroundings), the workshop scene, and the stress scene, to measure the performance.
+- `--objects N`, `--surface NAME`, `--lights N`, and `--seed N` (or with `=`): the options of the stress scene, a cloud of randomly placed cubes, all of them in view (e.g., `--scene stress --objects 5000 --lights 64 --seed 1`). The other scenes ignore them, with a warning.
+  - `--objects`: how many cubes (1000 by default, or 25 if they are mirrors).
+  - `--surface`: `opaque` (by default), `transparent`, or `mirror`. Every mirror captures the scene around it in each frame, so the time of a frame grows with the square of their number: 100 mirrors are very slow.
+  - `--lights`: how many point lights, besides the directional light of the scene (none by default).
+  - `--seed`: a number from 0 to 4294967295 that gives the same scene each time, with the same build of the App (the random numbers of the standard library differ among compilers). Without it, every run has a different scene, and its seed is printed in the console.
 - `--assets-dir PATH` (or `--assets-dir=PATH`): use the assets in `PATH` instead of the assets directory that the engine finds. It must be an existing directory (otherwise the App fails before starting). It is useful to try the ASSETS window and the Material Editor, which change files, on a copy of the assets: without the option, a development build changes the files of the source tree (see [Resources and Assets Location](#resources-and-assets-location)).
 - `--list-scenes`: print the available scenes, with their descriptions, and exit.
 - `--frames N` (or `--frames=N`): render `N` frames and exit. The main loop does not wait for user input in this mode, so it can run unattended.
@@ -397,7 +401,7 @@ In VS Code, the arguments can be set in the `args` of the launch configuration; 
 With the `ENGINE_BUILD_TESTS` option enabled, the build registers two kinds of tests in CTest:
 
 - **Unit tests** (label `unit`): the `Engine_Unit_Tests` executable, written with [GoogleTest](https://github.com/google/googletest), tests the Core classes that do not require an OpenGL context (e.g., `String_Utils`, `File_System_Utils`, and `Random`), so they run on any machine. GoogleTest is taken from an installed package if one is found (e.g., `libgtest-dev` on Linux), and is otherwise downloaded (pinned version and hash) during the configuration.
-- **Smoke tests** (label `smoke`): run `App --frames 120` (the example scene) and a few frames of each other scene (with 10 objects in the stress test scenes), and fail if the App exits with an error code (e.g., the OpenGL 4.5 context cannot be created, or a shader fails to compile) or prints any `[ERROR` message. Other tests check that an unknown scene name is rejected, that the App runs with `--assets-dir` set to the engine's assets and to a folder whose name has accents, Greek, and Japanese letters, with a file that has them too, and that a missing assets directory is rejected.
+- **Smoke tests** (label `smoke`): run `App --frames 120` (the example scene) and a few frames of the workshop scene and of the stress scene (with 10 objects of each surface, and with 64 lights), and fail if the App exits with an error code (e.g., the OpenGL 4.5 context cannot be created, or a shader fails to compile) or prints any `[ERROR` message. Other tests check that an unknown scene name and an unknown surface are rejected, that the App runs with `--assets-dir` set to the engine's assets and to a folder whose name has accents, Greek, and Japanese letters, with a file that has them too, and that a missing assets directory is rejected.
 
 The build presets only build the App, so the unit test executable must be requested explicitly. When it was not built, CTest prints `No tests were found!!!` and still returns 0, so a script that checks the exit code would go on as if the tests had passed: `--no-tests=error` makes CTest fail instead.
 

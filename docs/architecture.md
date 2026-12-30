@@ -23,7 +23,7 @@ The project is split into three top-level modules:
    - Dependencies: `core`, GLFW, ImGui, ImGuiFileDialog.
 
 3. **`app` (executable)** - Sample application (scene editor). It contains:
-   - The scenes: the example, the workshop, and the stress tests.
+   - The scenes: the example, the workshop, and the stress scene.
    - The ImGui editor interface (`GUI`, a `Gui_Layer`, with a menu bar whose View menu shows and hides the windows, and its windows laid out every frame in a left and a right side bar with splitters, which leave the area between them to the scene as its viewport) and its ASSETS window (`Assets_Window`).
    - Dependencies: `platform`.
 
