@@ -1487,7 +1487,9 @@ void GUI::draw_material_editor_window()
 		ImGui::End();
 		return;
 	}
-	Material& material = *edited_material;
+	// the material that the window shows in this frame, also if another one is chosen below
+	const std::shared_ptr<Material> shown_material = edited_material;
+	Material&                       material       = *shown_material;
 
 	// combo box to choose the edited material (the materials with unsaved changes are marked with an asterisk)
 	const auto label_of = [this](const Material& library_material) {
@@ -1536,11 +1538,14 @@ void GUI::draw_material_editor_window()
 
 	ImGui::Separator();
 
+	// preview of the material as it is while it is edited, with what identifies it next to it
+	draw_material_preview(shown_material, {}, EDITOR_PREVIEW_SIZE);
+	ImGui::BeginGroup();
+
 	// name of the material (renamed when the field loses the focus or Enter is pressed; the default material cannot be
 	// renamed, since the renderer finds it by its name)
 	const bool is_default_material = material.get_name() == Material_Library::DEFAULT_MATERIAL;
-	ImGui::Text("Name");
-	ImGui::SameLine();
+	Gui_Widgets::draw_label("Name", MIN_NAME_FIELD_WIDTH);
 	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 	if (ImGui::GetActiveID() != ImGui::GetID("##MaterialName"))
 	{ // while the field is not being edited, it shows the name of the material
@@ -1562,12 +1567,13 @@ void GUI::draw_material_editor_window()
 	}
 
 	// shader, instancing, and descriptor file of the material (not editable)
-	ImGui::Text("Shader: %s", material.get_shader() ? material.get_shader()->get_name().c_str() : "None");
-	ImGui::Text("Instancing: %s", material.get_supports_instancing() ? "Yes" : "No");
+	Gui_Widgets::draw_text("Shader: " + (material.get_shader() ? material.get_shader()->get_name() : "None"));
+	Gui_Widgets::draw_text(material.get_supports_instancing() ? "Instancing: Yes" : "Instancing: No");
 	const std::string file = material.get_file_path().empty() ? "Not saved yet" : material.get_file_path().filename().string();
-	ImGui::Text("File: %s", file.c_str());
+	Gui_Widgets::draw_text("File: " + file);
 	if (!material.get_file_path().empty())
 		Tooltip::show_for_item(material.get_file_path().string());
+	ImGui::EndGroup();
 
 	// controls of the parameters, textures, and environment map of the material (the changes are seen immediately on
 	// every object that uses it, since the objects share the material)
@@ -2288,7 +2294,11 @@ void GUI::draw_material_section(Node& model)
 		for (const auto& material : materials)
 		{
 			ImGui::PushID(material.get());
-			draw_material_header(*material, material->get_shader() ? material->get_shader()->get_name() : "No shader");
+			draw_material_header(
+				material,
+				model.get_material_overrides(),
+				MESH_PREVIEW_SIZE,
+				material->get_shader() ? material->get_shader()->get_name() : "No shader");
 			if (ImGui::Button("Edit", ImVec2{ ImGui::GetContentRegionAvail().x, 0.0f }))
 				open_material_editor(material);
 			ImGui::PopID();
@@ -2300,7 +2310,7 @@ void GUI::draw_material_section(Node& model)
 		std::string detail   = material->get_shader() ? material->get_shader()->get_name() : "No shader";
 		if (!assigned) // where the material comes from, when it is not assigned to the model
 			detail += has_mesh_material ? ", from the mesh" : ", used by default";
-		draw_material_header(*material, detail);
+		draw_material_header(material, model.get_material_overrides(), MODEL_PREVIEW_SIZE, detail);
 	}
 
 	// combo box to assign a material of the material library to the model at runtime, which replaces the materials
@@ -2362,17 +2372,27 @@ void GUI::log_material_assignment(const Node& model, const std::shared_ptr<Mater
 			  << (material ? "" : ": its meshes use their own materials") << std::endl;
 }
 
-void GUI::draw_material_header(const Material& material, const std::string& detail)
+void GUI::draw_material_preview(const std::shared_ptr<Material>& material, const Material_Parameters& overrides, float size)
 {
-	// the icon is as high as the two lines of text next to it
-	const float size = ImGui::GetTextLineHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y;
-	icon_images.draw(ImGui::GetWindowDrawList(), Asset_Icon::MATERIAL, ImGui::GetCursorScreenPos(), size);
+	const ImVec2 position{ ImGui::GetCursorScreenPos() };
 	ImGui::Dummy(ImVec2{ size, size });
-	ImGui::SameLine();
+	// while it is scrolled out of the view (e.g., to change a parameter at the end of the window) it is not asked for, so not drawn
+	if (ImGui::IsItemVisible())
+		icon_images.draw_material(ImGui::GetWindowDrawList(), material, overrides, position, size);
+	Gui_Widgets::same_line_if_fits(MIN_PREVIEW_TEXT_WIDTH);
+}
+
+void GUI::draw_material_header(
+	const std::shared_ptr<Material>& material,
+	const Material_Parameters&       overrides,
+	float                            preview_size,
+	const std::string&               detail)
+{
+	draw_material_preview(material, overrides, preview_size);
 	ImGui::BeginGroup();
-	const bool is_unsaved = unsaved_materials.contains(&material);
+	const bool is_unsaved = unsaved_materials.contains(material.get());
 	ImGui::PushFont(bold_font);
-	Gui_Widgets::draw_text(material.get_name() + (is_unsaved ? " *" : ""));
+	Gui_Widgets::draw_text(material->get_name() + (is_unsaved ? " *" : ""));
 	ImGui::PopFont();
 	if (is_unsaved)
 		Tooltip::show_for_item("The material has unsaved changes");

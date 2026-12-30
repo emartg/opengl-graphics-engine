@@ -569,20 +569,9 @@ void Assets_Window::handle_item(const Row& row, const std::vector<std::string>& 
 void Assets_Window::draw_item_image(ImDrawList* draw_list, const Row& row, const ImVec2& position, float size)
 {
 	if (row.icon == Asset_Icon::MATERIAL)
-	{
-		const GLuint preview = Core::get_instance()->get_renderer()->get_material_preview(get_loaded_material(row.path));
-		if (preview != 0)
-		{ // the first row of the image is the one at the bottom
-			draw_list->AddImage(
-				static_cast<ImTextureID>(preview),
-				position,
-				ImVec2{ position.x + size, position.y + size },
-				ImVec2{ 0.0f, 1.0f },
-				ImVec2{ 1.0f, 0.0f });
-			return;
-		}
-	}
-	icon_images.draw(draw_list, row.icon, position, size);
+		icon_images.draw_material(draw_list, get_loaded_material(row.path), {}, position, size);
+	else
+		icon_images.draw(draw_list, row.icon, position, size);
 }
 
 Asset_Icon Assets_Window::get_asset_icon(const Asset& asset)
