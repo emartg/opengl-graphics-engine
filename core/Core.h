@@ -170,6 +170,8 @@ public:
 	// Setters
 	void set_renderer(Renderer* renderer) { this->renderer = renderer; }
 
+	// Set the size of the window that init() creates (they must be called before it). The window may get another size, which the getters
+	// return after init() (see Renderer::get_framebuffer_size)
 	void set_screen_width(GLuint width) { screen_width = width; }
 	void set_screen_height(GLuint height) { screen_height = height; }
 	// Sets the rectangle of the framebuffer where the scene is drawn (e.g., the area that the windows of a GUI leave free), in
