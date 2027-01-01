@@ -30,6 +30,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The time of the frames can be measured: `--measure FILE`, a command-line option of the App, writes the time of each of the frames of `--frames N` in the processor and in the graphics card, with the part of each pass (the shadow maps, the G-buffer, the lighting, the transparent objects, and so on), after a warm-up (`--warm-up SECONDS`, 3 by default) and without waiting for the monitor.
+- `Frame_Timer`, which measures the frames of any application (`Renderer::get_frame_timer()`): off by default, and made to change the time of a frame as little as possible. `Core::run()` does not count the frames of its warm-up.
+- `Renderer::set_is_vertical_sync_enabled()`, which a renderer can implement to turn the vertical synchronization on or off (`GLFW_Renderer` does; on by default, as before).
 - Command-line options of the App that choose how a frame is drawn, so that it can be measured or compared without using the windows: `--render-path forward` or `deferred`, `--shadows on` or `off`, `--window-size WIDTHxHEIGHT`, and `--no-gui`, with which the scene fills the window.
 - `Renderer::get_framebuffer_size()`, which a renderer can implement to tell the size that its window really has (`GLFW_Renderer` does).
 - The `stress` scene of the App, to measure the performance of the renderer: a cloud of randomly placed cubes, all of them in view, with the command-line options `--objects N`, `--surface NAME` (`opaque`, `transparent`, or `mirror`), `--lights N` (point lights, besides its directional light), and `--seed N`, which makes the same scene again. The other scenes ignore them, with a warning. It replaces the three stress test scenes.

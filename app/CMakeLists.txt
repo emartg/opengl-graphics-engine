@@ -24,6 +24,13 @@ target_include_directories(App PRIVATE
 target_link_libraries(App PRIVATE Engine::Platform)
 target_compile_features(App PRIVATE cxx_std_23)
 
+# What a measurement of the frames (the --measure option) says of the program that made it
+target_compile_definitions(App PRIVATE
+	APP_ENGINE_VERSION="${PROJECT_VERSION}"
+	APP_BUILD_TYPE="$<CONFIG>"
+	APP_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+)
+
 # Paths with any letter on Windows (with the call of main to std::setlocale)
 engine_use_utf8_code_page(App)
 
@@ -70,6 +77,10 @@ if(ENGINE_BUILD_TESTS)
 	add_test(NAME App_Render_Options_Smoke_Test
 		COMMAND App --render-path forward --shadows off --window-size 800x600 --no-gui --frames 10)
 	list(APPEND _app_smoke_tests App_Render_Options_Smoke_Test)
+	# the measurement of the frames, with a warm-up (the App fails if it does not measure every frame)
+	add_test(NAME App_Measure_Smoke_Test
+		COMMAND App ${_app_stress_arguments} --no-gui --warm-up 1 --measure ${CMAKE_CURRENT_BINARY_DIR}/measure_smoke_test.csv)
+	list(APPEND _app_smoke_tests App_Measure_Smoke_Test)
 	set_tests_properties(${_app_smoke_tests} PROPERTIES
 		FAIL_REGULAR_EXPRESSION "\\[ERROR"
 		TIMEOUT 300
@@ -109,6 +120,9 @@ if(ENGINE_BUILD_TESTS)
 	# and a size of the window without a height
 	add_test(NAME App_Wrong_Window_Size_Test COMMAND App --window-size 800)
 	set_tests_properties(App_Wrong_Window_Size_Test PROPERTIES WILL_FAIL TRUE LABELS smoke)
+	# and a measurement without the number of frames
+	add_test(NAME App_Measure_Without_Frames_Test COMMAND App --measure ${CMAKE_CURRENT_BINARY_DIR}/measure_without_frames.csv)
+	set_tests_properties(App_Measure_Without_Frames_Test PROPERTIES WILL_FAIL TRUE LABELS smoke)
 endif()
 
 # Install the App, the resources, and the assets in the App component, so that they can be installed without the
