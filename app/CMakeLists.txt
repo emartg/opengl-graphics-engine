@@ -66,6 +66,10 @@ if(ENGINE_BUILD_TESTS)
 	endforeach()
 	add_test(NAME App_Scene_stress_lights_Smoke_Test COMMAND App ${_app_stress_arguments} --lights 64)
 	list(APPEND _app_smoke_tests App_Scene_stress_lights_Smoke_Test)
+	# the options that choose how a frame is drawn, all of them with another value than the default
+	add_test(NAME App_Render_Options_Smoke_Test
+		COMMAND App --render-path forward --shadows off --window-size 800x600 --no-gui --frames 10)
+	list(APPEND _app_smoke_tests App_Render_Options_Smoke_Test)
 	set_tests_properties(${_app_smoke_tests} PROPERTIES
 		FAIL_REGULAR_EXPRESSION "\\[ERROR"
 		TIMEOUT 300
@@ -102,6 +106,9 @@ if(ENGINE_BUILD_TESTS)
 	# and so must an unknown surface of the objects of the stress scene
 	add_test(NAME App_Unknown_Surface_Test COMMAND App --scene stress --surface unknown-surface)
 	set_tests_properties(App_Unknown_Surface_Test PROPERTIES WILL_FAIL TRUE LABELS smoke)
+	# and a size of the window without a height
+	add_test(NAME App_Wrong_Window_Size_Test COMMAND App --window-size 800)
+	set_tests_properties(App_Wrong_Window_Size_Test PROPERTIES WILL_FAIL TRUE LABELS smoke)
 endif()
 
 # Install the App, the resources, and the assets in the App component, so that they can be installed without the

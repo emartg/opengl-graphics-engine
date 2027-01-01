@@ -235,6 +235,10 @@ public:
 	virtual GLADloadproc get_proc_address() const = 0;
 	virtual float        get_time() const         = 0;
 	virtual float        get_delta_time() const { return delta_time; }
+	// returns the size of the framebuffer of the window, in pixels, which may differ from the one given to create_window (the system
+	// can limit the size of a window, and a pixel is not a screen coordinate on high-DPI displays), or nothing if the renderer does
+	// not tell it: the engine then draws with the size that it asked for
+	virtual std::optional<glm::ivec2> get_framebuffer_size() const { return std::nullopt; }
 
 	virtual Screen_Debug_Params& get_screen_debug_params() { return screen_debug_params; }
 

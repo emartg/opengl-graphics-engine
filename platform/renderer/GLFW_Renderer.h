@@ -41,8 +41,9 @@ public:
 	void wait_for_events() const override;
 
 	// Getters
-	GLADloadproc get_proc_address() const override;
-	float        get_time() const override;
+	GLADloadproc              get_proc_address() const override;
+	float                     get_time() const override;
+	std::optional<glm::ivec2> get_framebuffer_size() const override;
 
 	// Setters
 	void set_callback_functions() const override;

@@ -221,6 +221,14 @@ bool Core::init()
 	}
 	renderer->configure_window();
 
+	// draw with the size that the framebuffer of the window really has, which may not be the one that was asked for (later changes
+	// arrive at framebuffer_size_callback)
+	if (const auto framebuffer_size = renderer->get_framebuffer_size())
+	{
+		screen_width  = static_cast<GLuint>(std::max(0, framebuffer_size->x));
+		screen_height = static_cast<GLuint>(std::max(0, framebuffer_size->y));
+	}
+
 	// set callback functions
 	renderer->set_callback_functions();
 

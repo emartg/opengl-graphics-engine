@@ -96,6 +96,15 @@ float GLFW_Renderer::get_time() const
 	return glfwGetTime();
 }
 
+std::optional<glm::ivec2> GLFW_Renderer::get_framebuffer_size() const
+{
+	if (!window)
+		return std::nullopt; // the window is not created yet
+	glm::ivec2 size{ 0 };
+	glfwGetFramebufferSize(window, &size.x, &size.y);
+	return size;
+}
+
 GLADloadproc GLFW_Renderer::get_proc_address() const
 {
 	// GLFW and GLAD declare the loader with different (but call-compatible) function pointer types
