@@ -314,13 +314,21 @@ void Core::run(std::uint64_t max_frames)
 			--pending_frames;
 		}
 
+		// the marks of the frame timer do nothing unless the application has started it; the renderer marks its own passes
+		Frame_Timer& frame_timer = renderer->get_frame_timer();
+		frame_timer.begin_frame();
 		renderer->frame_start_config(); // start of the frame configuration
 		renderer->render_scene();       // composite the scene
-		renderer->render_gui();         // render the GUI
-		renderer->frame_end_config();   // end of the frame configuration
+		frame_timer.begin_pass(Frame_Pass::GUI);
+		renderer->render_gui(); // render the GUI
+		frame_timer.end_pass(Frame_Pass::GUI);
+		frame_timer.end_frame_work();
+		renderer->frame_end_config(); // end of the frame configuration
+		frame_timer.end_frame();
 
-		// stop once the requested number of frames has been rendered (if there is a frame limit)
-		if (max_frames > 0 && ++frame_count >= max_frames)
+		// stop once the requested number of frames has been rendered (if there is a frame limit), without the frames of the warm-up
+		// of the frame timer
+		if (max_frames > 0 && !frame_timer.get_is_warming_up() && ++frame_count >= max_frames)
 		{
 			std::cout << "[INFO::CORE::run] Frame limit reached (" << frame_count << " frames)" << std::endl;
 			break;

@@ -398,14 +398,37 @@ The App accepts the following command-line options:
 - `--assets-dir PATH` (or `--assets-dir=PATH`): use the assets in `PATH` instead of the assets directory that the engine finds. It must be an existing directory (otherwise the App fails before starting). It is useful to try the ASSETS window and the Material Editor, which change files, on a copy of the assets: without the option, a development build changes the files of the source tree (see [Resources and Assets Location](#resources-and-assets-location)).
 - `--list-scenes`: print the available scenes, with their descriptions, and exit.
 - `--frames N` (or `--frames=N`): render `N` frames and exit. The main loop does not wait for user input in this mode, so it can run unattended.
+- `--measure FILE` (or `--measure=FILE`): measure the time of the `N` frames of `--frames N`, which it needs, write them to `FILE` (which is replaced), and exit. The vertical synchronization is turned off, so that a frame does not wait for the monitor. See [Measuring the Frames](#measuring-the-frames).
+- `--warm-up SECONDS` (or `--warm-up=SECONDS`): how long the scene is drawn before the frames are measured, from 0 to 3600 seconds (3 by default). Only with `--measure`.
 - `-h`, `--help`: print the usage and exit.
 
 In VS Code, the arguments can be set in the `args` of the launch configuration; in Visual Studio, in the debug settings of the `App` target (**Debug** > **Debug and Launch Settings for App**, `"args"`).
 
+### Measuring the Frames
+
+A measurement draws a scene without waiting for user input, and writes the time of each frame. Use a Release build, and the options that fix what is drawn, so that it can be repeated:
+
+```bash
+App --scene stress --objects 5000 --seed 1 --no-gui --window-size 1920x1080 --frames 500 --measure frames.csv
+```
+
+The file has lines that start with `#` (the version and the build of the engine, the OpenGL driver and the graphics card, the sizes, the options, and how many objects the last frame had), a line with the names of the columns, and a line for each frame, with its times in milliseconds:
+
+- `total_ms`: from the start of the frame to its end, with the swap of the buffers. 1000 divided by it gives the frames per second.
+- `cpu_ms`: what the processor takes to prepare the frame, without the swap, which can wait for the graphics card.
+- `gpu_ms`: from the first pass to the last command of the frame in the graphics card. When the card is faster than the processor, it includes the time in which the card waits for more work.
+- `gpu_<pass>_ms`: the part of each pass, empty for a pass that the frame does not have. The card can start a pass before it ends the one before, so the division among passes is approximate.
+
+The console shows the median of the frames. The warm-up gives the graphics card time to reach its speed, which is low while it is idle. The App exits with an error code, and `FILE` stays empty, if the window does not have the size of `--window-size`, if its size changes, or if it is closed before the last frame. A driver that is set to force the vertical synchronization, or a limit of frames per second, still changes `total_ms`.
+
+An application can measure its own frames with `Renderer::get_frame_timer()`.
+
+### Tests
+
 With the `ENGINE_BUILD_TESTS` option enabled, the build registers two kinds of tests in CTest:
 
 - **Unit tests** (label `unit`): the `Engine_Unit_Tests` executable, written with [GoogleTest](https://github.com/google/googletest), tests the Core classes that do not require an OpenGL context (e.g., `String_Utils`, `File_System_Utils`, and `Random`), so they run on any machine. GoogleTest is taken from an installed package if one is found (e.g., `libgtest-dev` on Linux), and is otherwise downloaded (pinned version and hash) during the configuration.
-- **Smoke tests** (label `smoke`): run `App --frames 120` (the example scene) and a few frames of the workshop scene and of the stress scene (with 10 objects of each surface, and with 64 lights), and fail if the App exits with an error code (e.g., the OpenGL 4.5 context cannot be created, or a shader fails to compile) or prints any `[ERROR` message. Another test draws the example scene forward, without shadows, in a small window, and without the windows of the editor. Other tests check that an unknown scene name, an unknown surface, and a wrong size of the window are rejected, that the App runs with `--assets-dir` set to the engine's assets and to a folder whose name has accents, Greek, and Japanese letters, with a file that has them too, and that a missing assets directory is rejected.
+- **Smoke tests** (label `smoke`): run `App --frames 120` (the example scene) and a few frames of the workshop scene and of the stress scene (with 10 objects of each surface, and with 64 lights), and fail if the App exits with an error code (e.g., the OpenGL 4.5 context cannot be created, or a shader fails to compile) or prints any `[ERROR` message. Another test draws the example scene forward, without shadows, in a small window, and without the windows of the editor, and another one measures the frames of the stress scene. Other tests check that an unknown scene name, an unknown surface, a wrong size of the window, and a measurement without a number of frames are rejected, that the App runs with `--assets-dir` set to the engine's assets and to a folder whose name has accents, Greek, and Japanese letters, with a file that has them too, and that a missing assets directory is rejected.
 
 The build presets only build the App, so the unit test executable must be requested explicitly. When it was not built, CTest prints `No tests were found!!!` and still returns 0, so a script that checks the exit code would go on as if the tests had passed: `--no-tests=error` makes CTest fail instead.
 

@@ -48,6 +48,7 @@ public:
 	// Setters
 	void set_callback_functions() const override;
 	void set_window_should_close() const override;
+	bool set_is_vertical_sync_enabled(bool is_enabled) override;
 	// sets the application-specific GUI layer (must be called before Core::init() to be configured)
 	void set_gui_layer(std::unique_ptr<Gui_Layer> gui_layer) { this->gui_layer = std::move(gui_layer); }
 
@@ -61,8 +62,9 @@ private:
 	// Private Attributes
 	// ------------------
 	GLFWwindow*                window;
-	std::unique_ptr<Gui_Layer> gui_layer;       // application-specific GUI windows (optional)
-	bool                       gui_initialized; // whether the ImGui context and backends are initialized
+	std::unique_ptr<Gui_Layer> gui_layer;                        // application-specific GUI windows (optional)
+	bool                       gui_initialized;                  // whether the ImGui context and backends are initialized
+	bool                       is_vertical_sync_enabled{ true }; // see set_is_vertical_sync_enabled
 
 	// Static Callback Functions
 	// -------------------------

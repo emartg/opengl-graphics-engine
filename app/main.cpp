@@ -22,6 +22,8 @@
  * - --no-gui: no windows of the editor, so that the scene fills the window.
  * - --list-scenes: print the available scenes and exit.
  * - --frames N: render N frames and exit (e.g., for automated smoke tests).
+ * - --measure FILE: measure the time of the N frames of --frames, and write them to FILE as comma-separated values.
+ * - --warm-up SECONDS: how long the scene is drawn before it is measured (3 seconds by default).
  * - --help: print the usage and exit.
  */
 
@@ -29,12 +31,15 @@
 #include <clocale>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gui/Gui.h"
@@ -49,6 +54,8 @@
 
 // Largest width and height of the window that can be asked for, in pixels: the largest texture that every OpenGL 4.5 context has
 constexpr std::uint64_t MAX_WINDOW_SIZE{ 16384 };
+// Longest warm-up of a measurement that can be asked for, in seconds
+constexpr std::uint64_t MAX_WARM_UP_SECONDS{ 3600 };
 
 // Command-line options of the application
 struct App_Options
@@ -66,6 +73,11 @@ struct App_Options
 	bool                      is_shadow_mapping_enabled{ true };   // whether the directional lights cast shadows
 	bool                      has_gui{ true };                     // whether the windows of the editor are drawn
 	std::optional<glm::ivec2> window_size;                         // size of the window, in pixels (the engine's default without it)
+
+	std::string_view             measure_file;    // file for the times of the frames (empty if they are not measured)
+	std::optional<std::uint64_t> warm_up_seconds; // seconds that are drawn before measuring (DEFAULT_WARM_UP_SECONDS without it)
+
+	static constexpr std::uint64_t DEFAULT_WARM_UP_SECONDS{ 3 };
 };
 
 // Parses the command-line arguments into the given options.
@@ -83,6 +95,12 @@ void print_scenes();
 // a fixed number of frames), waits for the user to press Enter before exiting when the initialization fails.
 // Returns true if initialization was successful, false otherwise (with error messages)
 bool initialize_core(Core* engine, const App_Options& options);
+
+// Measures the frames of the scene that is set up, without waiting for the monitor: draws the warm-up and the frames of the
+// options, and writes their times to the file (see Frame_Timer::make_csv), with what is needed to draw the same frames again, and
+// a summary to the console. Returns true if every frame was measured with the same size and the file was written, false
+// otherwise (with error messages)
+bool measure_frames(Core* engine, const App_Options& options, const Scene_Info& scene, std::ofstream& file);
 
 int main(int argc, char** argv)
 {
@@ -131,6 +149,18 @@ int main(int argc, char** argv)
 		}
 	}
 
+	// the file of a measurement is opened before anything is drawn, so that a path that cannot be written fails at once
+	std::ofstream measure_file;
+	if (!options.measure_file.empty())
+	{
+		measure_file.open(std::filesystem::path{ std::string{ options.measure_file } }, std::ios::binary);
+		if (!measure_file)
+		{
+			std::cerr << "[ERROR::MAIN::main] The file cannot be written: '" << options.measure_file << "'" << std::endl;
+			return -1;
+		}
+	}
+
 	std::cout << "[INFO::MAIN::main] Starting the application..." << std::endl;
 
 	Core* engine = Core::get_instance(); // retrieve the singleton instance of
@@ -152,12 +182,18 @@ int main(int argc, char** argv)
 	std::cout << "[INFO::MAIN::main] Loading the scene '" << scene->name << "'" << std::endl;
 	scene->setup(engine, options.scene_options);
 
-	engine->run(options.max_frames); // run the main loop of the engine, which will render the
-									 // scene and handle events
+	bool is_successful{ true };
+	if (options.measure_file.empty())
+		engine->run(options.max_frames); // run the main loop of the engine, which will render the
+										 // scene and handle events
+	else
+		is_successful = measure_frames(engine, options, *scene, measure_file);
 
 	engine->shutdown(); // clean up resources in the correct order and shut down
 						// the engine
 
+	if (!is_successful)
+		return -1;
 	std::cout << "[SUCCESS::MAIN::main] Application finished successfully" << std::endl;
 
 	return 0;
@@ -320,11 +356,41 @@ bool parse_command_line(int argc, char** argv, App_Options& options)
 				!to_integer(value, "--frames", 1, std::numeric_limits<std::uint64_t>::max(), options.max_frames))
 				return false;
 		}
+		else if (is_option(argument, "--measure"))
+		{ // file for the times of the frames (opened by main)
+			if (!read_value(i, argument, "--measure", value))
+				return false;
+			if (value.empty())
+			{
+				std::cerr << "[ERROR::MAIN::parse_command_line] Missing value for --measure" << std::endl;
+				return false;
+			}
+			options.measure_file = value;
+		}
+		else if (is_option(argument, "--warm-up"))
+		{ // seconds that are drawn before measuring
+			std::uint64_t seconds{ 0 };
+			if (!read_value(i, argument, "--warm-up", value) || !to_integer(value, "--warm-up", 0, MAX_WARM_UP_SECONDS, seconds))
+				return false;
+			options.warm_up_seconds = seconds;
+		}
 		else
 		{ // if the argument is unknown, print an error message and return false
 			std::cerr << "[ERROR::MAIN::parse_command_line] Unknown argument: " << argument << std::endl;
 			return false;
 		}
+	}
+
+	// a measurement needs to know when it ends, and a warm-up is the one of a measurement
+	if (!options.measure_file.empty() && options.max_frames == 0)
+	{
+		std::cerr << "[ERROR::MAIN::parse_command_line] --measure needs --frames, the number of frames to measure" << std::endl;
+		return false;
+	}
+	if (options.warm_up_seconds && options.measure_file.empty())
+	{
+		std::cerr << "[ERROR::MAIN::parse_command_line] --warm-up needs --measure, whose frames it precedes" << std::endl;
+		return false;
 	}
 
 	return true;
@@ -346,6 +412,8 @@ void print_usage(const char* program_name)
 			  << "  --assets-dir PATH               Use the assets in PATH (e.g., a copy, to try the ASSETS window safely)\n"
 			  << "  --list-scenes                   Print the available scenes and exit\n"
 			  << "  --frames N, --frames=N          Render N frames and exit (e.g., for automated smoke tests)\n"
+			  << "  --measure FILE                  Write the times of the N frames of --frames to FILE (replacing it), as a table\n"
+			  << "  --warm-up SECONDS               Draw for this time before measuring (3 seconds by default)\n"
 			  << "  -h, --help                      Print this help and exit" << std::endl;
 }
 
@@ -388,9 +456,17 @@ bool initialize_core(Core* engine, const App_Options& options)
 		// the system can give a window of another size than the one that was asked for
 		const glm::ivec2 size{ static_cast<int>(engine->get_screen_width()), static_cast<int>(engine->get_screen_height()) };
 		if (options.window_size && size != *options.window_size)
-			std::cerr << "[WARNING::MAIN::initialize_core] The image has " << size.x << " x " << size.y << " pixels, not the "
-					  << options.window_size->x << " x " << options.window_size->y
+		{
+			const bool is_measuring = !options.measure_file.empty();
+			std::cerr << (is_measuring ? "[ERROR" : "[WARNING") << "::MAIN::initialize_core] The image has " << size.x << " x " << size.y
+					  << " pixels, not the " << options.window_size->x << " x " << options.window_size->y
 					  << " asked for (the system limits the sizes that a window can have)" << std::endl;
+			if (is_measuring)
+			{ // the times would be those of another image
+				engine->shutdown();
+				return false;
+			}
+		}
 	}
 	else
 	{
@@ -408,4 +484,99 @@ bool initialize_core(Core* engine, const App_Options& options)
 	}
 
 	return true; // indicate that the initialization was successful
+}
+
+bool measure_frames(Core* engine, const App_Options& options, const Scene_Info& scene, std::ofstream& file)
+{
+	Renderer*        renderer = engine->get_renderer();
+	Frame_Timer&     timer    = renderer->get_frame_timer();
+	const glm::uvec2 size{ engine->get_screen_width(), engine->get_screen_height() };
+	const auto       warm_up_seconds = options.warm_up_seconds.value_or(App_Options::DEFAULT_WARM_UP_SECONDS);
+
+	renderer->set_is_vertical_sync_enabled(false); // otherwise, the time of a frame would be the one of the monitor
+	timer.start(static_cast<double>(warm_up_seconds));
+	engine->run(options.max_frames);
+	timer.stop();
+
+	const auto& frames = timer.get_frames();
+	if (frames.size() < options.max_frames)
+	{
+		std::cerr << "[ERROR::MAIN::measure_frames] The window was closed after " << frames.size() << " of the " << options.max_frames
+				  << " frames to measure, so their times are not written" << std::endl;
+		return false;
+	}
+	if (size != glm::uvec2{ engine->get_screen_width(), engine->get_screen_height() })
+	{
+		std::cerr << "[ERROR::MAIN::measure_frames] The size of the window changed while the frames were measured, so their times are "
+					 "not written"
+				  << std::endl;
+		return false;
+	}
+
+	// what is needed to draw the same frames again, and what the last one had
+	const auto to_text = [](GLenum name) {
+		const GLubyte* text = glGetString(name);
+		return std::string{ text ? reinterpret_cast<const char*>(text) : "unknown" };
+	};
+	const auto to_on_or_off = [](bool is_on) {
+		return std::string{ is_on ? "on" : "off" };
+	};
+	const Scene_Viewport viewport{ engine->get_scene_viewport() }; // smaller than the window with the windows of the editor
+
+	std::vector<std::pair<std::string, std::string>> details{
+		{ "engine", APP_ENGINE_VERSION },
+		{ "build", APP_BUILD_TYPE ", " APP_COMPILER },
+		{ "opengl", to_text(GL_VERSION) },
+		{ "graphics_card", to_text(GL_RENDERER) },
+		{ "window", std::to_string(size.x) + "x" + std::to_string(size.y) },
+		{ "scene_viewport", std::to_string(viewport.width) + "x" + std::to_string(viewport.height) },
+		{ "scene", std::string{ scene.name } },
+	};
+	if (scene.has_options)
+	{
+		const Scene_Options& scene_options = options.scene_options;
+		details.emplace_back("objects", scene_options.object_count ? std::to_string(*scene_options.object_count) : "default");
+		details.emplace_back("surface", std::string{ get_object_surface_name(scene_options.surface) });
+		details.emplace_back("lights", std::to_string(scene_options.light_count));
+		details.emplace_back("seed", scene_options.seed ? std::to_string(*scene_options.seed) : "random");
+	}
+	details.insert(
+		details.end(),
+		{
+			{ "render_path", renderer->get_is_deferred_shading_enabled() ? "deferred" : "forward" },
+			{ "shadows", to_on_or_off(renderer->get_is_shadow_mapping_enabled()) },
+			{ "gui", to_on_or_off(options.has_gui) },
+			{ "warm_up_seconds", std::to_string(warm_up_seconds) },
+			{ "drawn_objects", std::to_string(renderer->get_drawable_node_count() - renderer->get_culled_node_count()) },
+			{ "culled_objects", std::to_string(renderer->get_culled_node_count()) },
+			{ "instanced_objects", std::to_string(renderer->get_instanced_node_count()) },
+			{ "instanced_draw_calls", std::to_string(renderer->get_instanced_draw_call_count()) },
+		});
+
+	file << Frame_Timer::make_csv(frames, details);
+	file.close();
+	if (!file)
+	{
+		std::cerr << "[ERROR::MAIN::measure_frames] The file could not be written: '" << options.measure_file << "'" << std::endl;
+		return false;
+	}
+
+	// the summary: the median of each time, which a few slow frames do not change, and how long the slow ones take
+	std::vector<double> total_ms, cpu_ms, gpu_ms;
+	for (const auto& times : frames)
+	{
+		total_ms.push_back(times.total_ms);
+		cpu_ms.push_back(times.cpu_ms);
+		if (times.gpu_ms)
+			gpu_ms.push_back(*times.gpu_ms);
+	}
+	std::cout << "[SUCCESS::MAIN::measure_frames] Measured " << frames.size() << " frames, written to '" << options.measure_file
+			  << "'. Median: " << Frame_Timer::get_percentile(total_ms, 0.5) << " ms per frame ("
+			  << Frame_Timer::get_percentile(total_ms, 0.95) << " at the 95th percentile), " << Frame_Timer::get_percentile(cpu_ms, 0.5)
+			  << " ms in the processor, ";
+	if (gpu_ms.empty())
+		std::cout << "not measured in the graphics card" << std::endl;
+	else
+		std::cout << Frame_Timer::get_percentile(gpu_ms, 0.5) << " ms in the graphics card" << std::endl;
+	return true;
 }

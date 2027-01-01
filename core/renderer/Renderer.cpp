@@ -221,6 +221,7 @@ void Renderer::release_resources()
 	material_preview_pass.reset();
 	material_preview_cache.clear();
 	has_material_preview_error = false;
+	frame_timer.deallocate_resources();
 
 	// delete screen-quad GL objects if created, and reset their ids (so that they are not deleted twice)
 	if (screen_quad_ebo)
@@ -526,7 +527,9 @@ void Renderer::frame_start_config()
 	// draw the shadow maps of the directional lights first, since they do not depend on the camera and serve every pass that
 	// lights the scene, the captures of the environment maps included
 	check_isolated_light();
+	frame_timer.begin_pass(Frame_Pass::SHADOW_MAPS);
 	update_shadow_maps();
+	frame_timer.end_pass(Frame_Pass::SHADOW_MAPS, !shadow_maps.empty());
 	upload_shadow_maps();
 
 	// upload the lights of the scene to the light buffer, used by the lit shaders in every pass of the frame
@@ -536,7 +539,9 @@ void Renderer::frame_start_config()
 	// and update per-object dynamic environment maps (if any)
 	if (scene_manager->get_skybox())
 		convert_hdr_to_cubemap_if_needed();
+	frame_timer.begin_pass(Frame_Pass::ENVIRONMENT_MAPS);
 	update_dynamic_env_maps();
+	frame_timer.end_pass(Frame_Pass::ENVIRONMENT_MAPS, !dynamic_env_maps.empty());
 
 	// draw the previews of the materials that the GUI has just asked for, before the scene, which sets the matrices of every shader
 	// again
@@ -553,9 +558,6 @@ void Renderer::frame_start_config()
 
 void Renderer::render_scene()
 {
-	//// start measuring time for performance profiling
-	// auto start_time{ std::chrono::high_resolution_clock::now() };
-
 	auto core = Core::get_instance(); // get the core instance
 	if (!core)                        // ensure the core instance is valid before proceeding
 	{                                 // if the core instance is null, print an error message and return
@@ -675,7 +677,11 @@ void Renderer::render_scene()
 	// ensure_gbuffer_render_pass): the nodes that deferred shading would draw into the G-buffer are drawn into it after the frame,
 	// which they do not change
 	if (!is_deferred && has_gbuffer)
+	{
+		frame_timer.begin_pass(Frame_Pass::GBUFFER);
 		render_gbuffer_pass(frame_nodes.deferred, view);
+		frame_timer.end_pass(Frame_Pass::GBUFFER);
+	}
 
 	// the difference of the two images of the Forward and Deferred Difference view, which the composite shows (none otherwise)
 	if (has_comparison)
@@ -689,7 +695,9 @@ void Renderer::render_scene()
 		render_coverage_pass(frame_nodes.transparent);
 
 	// after the scene is rendered offscreen, composite to the default framebuffer
+	frame_timer.begin_pass(Frame_Pass::COMPOSITE);
 	composite_to_screen();
+	frame_timer.end_pass(Frame_Pass::COMPOSITE);
 
 	// the frame breakdown asked for (once)
 	if (is_frame_breakdown_requested)
@@ -697,18 +705,6 @@ void Renderer::render_scene()
 		is_frame_breakdown_requested = false;
 		print_frame_breakdown(drawable_nodes, paths, is_deferred, has_comparison, counts);
 	}
-
-	//// stop measuring time for performance profiling
-	// auto end_time{ std::chrono::high_resolution_clock::now() };
-
-	//// calculate the elapsed time in milliseconds and store it in the elapsed_time variable
-	// auto elapsed_time = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
-
-	//// print the elapsed time for rendering the scene with a counter to avoid spamming the console
-	// static uint32_t render_counter = 0;
-	// if ((render_counter++ % 60) == 0) // print every 60 frames
-	//	std::cout << "[INFO::RENDERER::render_scene] Scene rendered in "
-	//	<< elapsed_time << " ms" << std::endl;
 }
 
 void Renderer::frame_end_config() const
@@ -731,16 +727,22 @@ Renderer::render_scene_passes(const Frame_Nodes& nodes, bool is_deferred, glm::m
 	Scene_Pass_Counts counts{};
 	if (is_deferred)
 	{
+		frame_timer.begin_pass(Frame_Pass::GBUFFER);
 		counts.gbuffer_counts = render_gbuffer_pass(nodes.deferred, view);
+		frame_timer.end_pass(Frame_Pass::GBUFFER);
+		frame_timer.begin_pass(Frame_Pass::DEFERRED_LIGHTING);
 		render_deferred_lighting_pass(view);
-		counts.forward_counts = render_opaque_nodes(nodes.forward_opaque);
+		frame_timer.end_pass(Frame_Pass::DEFERRED_LIGHTING);
 	}
-	else
-		counts.forward_counts = render_opaque_nodes(nodes.opaque);
+	const auto& forward_nodes = is_deferred ? nodes.forward_opaque : nodes.opaque;
+	frame_timer.begin_pass(Frame_Pass::FORWARD_OPAQUE);
+	counts.forward_counts = render_opaque_nodes(forward_nodes);
+	frame_timer.end_pass(Frame_Pass::FORWARD_OPAQUE, !forward_nodes.empty());
 
 	// skybox pass: render the skybox after opaque geometry, but before transparent geometry rendering
 	// (this ensures the skybox is rendered behind all opaque geometry, but does not interfere with
 	// transparent geometry rendering, which may require depth sorting and blending with the skybox)
+	frame_timer.begin_pass(Frame_Pass::SKYBOX);
 	auto& skybox_texture = scene_manager->get_skybox();
 	if (skybox_texture)
 	{ // if a skybox texture is set, proceed to render the skybox
@@ -767,15 +769,19 @@ Renderer::render_scene_passes(const Frame_Nodes& nodes, bool is_deferred, glm::m
 						  << std::endl;
 		}
 	}
+	frame_timer.end_pass(Frame_Pass::SKYBOX, counts.has_skybox);
 
 	// transparent pass: render all transparent nodes after opaque geometry and skybox
 	// to ensure correct blending with the background and other geometry, and to allow depth testing
 	// against the opaque geometry and skybox (but not against other transparent nodes,
 	// which is why they are sorted back-to-front)
+	frame_timer.begin_pass(Frame_Pass::TRANSPARENT_NODES);
 	glDepthMask(GL_FALSE); // disable depth writing for transparent pass to allow blending with background
 	for (const auto& node : nodes.transparent) render_node(node);
 	glDepthMask(GL_TRUE); // re-enable depth writing after transparent pass
+	frame_timer.end_pass(Frame_Pass::TRANSPARENT_NODES, !nodes.transparent.empty());
 
+	frame_timer.begin_pass(Frame_Pass::GIZMOS);
 	// disable face culling for light gizmos to ensure they are always visible
 	glDisable(GL_CULL_FACE);
 
@@ -837,6 +843,7 @@ Renderer::render_scene_passes(const Frame_Nodes& nodes, bool is_deferred, glm::m
 
 	// re-enable face culling after rendering the light gizmos
 	glEnable(GL_CULL_FACE);
+	frame_timer.end_pass(Frame_Pass::GIZMOS, counts.gizmo_count > 0);
 	return counts;
 }
 
@@ -2532,9 +2539,6 @@ void Renderer::release_dynamic_env_map(Dynamic_Env_Map_Entry& entry)
 
 void Renderer::update_dynamic_env_maps()
 {
-	//// start measuring time for performance profiling
-	// auto start_time{ std::chrono::high_resolution_clock::now() };
-
 	// if already capturing, return
 	if (is_capturing_dynamic_env_map)
 		return;
@@ -2628,18 +2632,6 @@ void Renderer::update_dynamic_env_maps()
 	}
 
 	is_capturing_dynamic_env_map = false; // reset capturing flag after processing all models
-
-	//// stop measuring time for performance profiling
-	// auto end_time{ std::chrono::high_resolution_clock::now() };
-
-	//// calculate the elapsed time in milliseconds and store it in the elapsed_time variable
-	// auto elapsed_time = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
-
-	//// print the elapsed time for the dynamic env map update with a counter to avoid spamming the console
-	// static uint32_t render_counter = 0;
-	// if ((render_counter++ % 60) == 0) // print every 60 frames
-	//	std::cout << "[INFO::RENDERER::update_dynamic_env_maps] Dynamic env map update took "
-	//	<< elapsed_time << " ms" << std::endl;
 }
 
 void Renderer::capture_dynamic_env_map_for_model(const std::shared_ptr<Node>& model, Dynamic_Env_Map_Entry& entry)

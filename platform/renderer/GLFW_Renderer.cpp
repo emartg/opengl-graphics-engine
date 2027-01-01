@@ -65,8 +65,8 @@ bool GLFW_Renderer::create_window(int width, int height, const char* title)
 	}
 	glfwMakeContextCurrent(window);
 
-	// enable vsync to synchronize the frame rate with the monitor's refresh rate and reduce screen tearing
-	glfwSwapInterval(1);
+	// enable vsync (unless it was turned off) to synchronize the frame rate with the monitor's refresh rate and reduce screen tearing
+	glfwSwapInterval(is_vertical_sync_enabled ? 1 : 0);
 	return true;
 }
 
@@ -123,6 +123,14 @@ void GLFW_Renderer::set_callback_functions() const
 void GLFW_Renderer::set_window_should_close() const
 {
 	glfwSetWindowShouldClose(window, true);
+}
+
+bool GLFW_Renderer::set_is_vertical_sync_enabled(bool is_enabled)
+{
+	is_vertical_sync_enabled = is_enabled;
+	if (window) // otherwise, create_window applies it
+		glfwSwapInterval(is_enabled ? 1 : 0);
+	return true;
 }
 
 void GLFW_Renderer::wait_for_events() const

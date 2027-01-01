@@ -19,7 +19,6 @@
 #include <algorithm>
 #include <array>
 #include <memory>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -29,6 +28,7 @@
 #include <glad/glad.h> // holds all OpenGL type declarations
 #include <glm/glm.hpp>
 
+#include "Frame_Timer.h"
 #include "../material/Material_Preview_Cache.h"
 #include "../utils/geometry/Shadow_Projection.h"
 
@@ -242,6 +242,9 @@ public:
 
 	virtual Screen_Debug_Params& get_screen_debug_params() { return screen_debug_params; }
 
+	// the timer of the frames, off until an application starts it (see Frame_Timer::start)
+	Frame_Timer& get_frame_timer() { return frame_timer; }
+
 	bool get_is_frustum_culling_enabled() const { return is_frustum_culling_enabled; }
 	// number of drawable nodes in the scene, and number of them skipped by frustum culling, in the last frame
 	std::size_t get_drawable_node_count() const { return drawable_node_count; }
@@ -330,6 +333,10 @@ public:
 	virtual void set_viewport(int width, int height) const;
 	virtual void set_clear_color(float r, float g, float b, float a = 1.0f) const;
 	virtual void set_window_should_close() const = 0;
+	// Chooses whether the swap of the buffers waits for the monitor (vertical synchronization), so that the image is never cut, or
+	// not, so that the time of a frame can be measured. Returns false, and changes nothing, if the renderer cannot choose it. The
+	// driver of the graphics card can be set to ignore it
+	virtual bool set_is_vertical_sync_enabled(bool is_enabled) { return false; }
 
 	virtual void set_screen_debug_params(const Screen_Debug_Params& params) { screen_debug_params = params; }
 
@@ -422,6 +429,7 @@ protected:
 	// --------------------
 	Render_Pass* main_render_pass;
 	GLfloat      delta_time, last_frame_time; // time settings
+	Frame_Timer  frame_timer;                 // see get_frame_timer
 
 	// shader programs' smart pointers
 	std::shared_ptr<Shader> single_albedo_shader;
